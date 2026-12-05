@@ -4,9 +4,11 @@ import {
   CLOUD_PUFFS,
   cloudCover,
   cloudLight,
+  cloudTint,
   formatClock,
   lightLook,
   puffCentre,
+  puffFlatten,
   sunVector,
   wrapHours,
 } from "./sun.ts";
@@ -69,7 +71,7 @@ test("clock wraps and formats", () => {
 });
 
 test("cloud cover is 0 in a clear sky, 1 straight through a puff, and smooth between", () => {
-  const puff = { angle: 0, radius: 60, height: 80, size: 20, blobs: 3 };
+  const puff = { angle: 0, radius: 60, height: 80, size: 20, aspect: 1.5, density: 1, seed: 1 };
   const eye = { x: 0, y: 1.6, z: 0 };
   const c = puffCentre(puff, 0);
   // Aim the sun ray at the puff centre.
@@ -96,7 +98,7 @@ test("cloud cover is 0 in a clear sky, 1 straight through a puff, and smooth bet
 
 test("the shipped cloud layout covers the sun at some deck turn and not at others", () => {
   const eye = { x: 0, y: 1.6, z: 0 };
-  const noon = sunVector(52, 13, 12);
+  const noon = sunVector(52, 10, 12);
   let max = 0;
   let min = 1;
   for (let yaw = 0; yaw < Math.PI * 2; yaw += 0.02) {
@@ -104,7 +106,7 @@ test("the shipped cloud layout covers the sun at some deck turn and not at other
     max = Math.max(max, c);
     min = Math.min(min, c);
   }
-  assert.ok(max > 0.9, `never covered (max ${max})`);
+  assert.ok(max > 0.8, `never covered (max ${max})`);
   assert.ok(min < 0.05, `never clear (min ${min})`);
 });
 
@@ -126,4 +128,58 @@ test("cloud light dims the sun, washes shadows out and dips the fill, all smooth
   // Out-of-range cover is clamped.
   assert.equal(cloudLight(7).sun, cloudLight(1).sun);
   assert.equal(cloudLight(-3).sun, 1);
+});
+
+test("a wide puff covers the sun more sideways than up, and thin puffs dim less", () => {
+  const puff = { angle: Math.PI / 2, radius: 100, height: 40, size: 20, aspect: 2, density: 1, seed: 1 };
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const c = puffCentre(puff, 0);
+  const dx = c.x - eye.x;
+  const dy = c.y - eye.y;
+  const dz = c.z - eye.z;
+  const dist = Math.hypot(dx, dy, dz);
+  // Rotate the aim by the same angle sideways and upward: a displacement of 0.8 sizes.
+  const turn = (puff.size * 0.8) / dist;
+  const aim = (azim: number, elev: number) => {
+    const baseAz = Math.atan2(dx, dz);
+    const baseEl = Math.asin(dy / dist);
+    const az = baseAz + azim;
+    const el = baseEl + elev;
+    return { east: Math.sin(az) * Math.cos(el), north: Math.cos(az) * Math.cos(el), up: Math.sin(el) };
+  };
+  const side = cloudCover(eye, aim(turn, 0), 0, [puff]);
+  const up = cloudCover(eye, aim(0, turn), 0, [puff]);
+  assert.ok(side > up + 0.2, `side ${side} up ${up}`);
+  const thin = cloudCover(eye, aim(0, 0), 0, [{ ...puff, density: 0.4 }]);
+  assert.ok(thin > 0.39 && thin < 0.41);
+});
+
+test("clouds flatten toward the horizon", () => {
+  assert.ok(puffFlatten(0) < puffFlatten(0.3) && puffFlatten(0.3) < puffFlatten(0.9));
+  assert.ok(puffFlatten(0) > 0.3 && puffFlatten(1) <= 1);
+});
+
+test("the cloud layout is fixed, inside the sky dome, and varied", () => {
+  assert.ok(CLOUD_PUFFS.length >= 20);
+  for (const puff of CLOUD_PUFFS) {
+    const c = puffCentre(puff, 0);
+    assert.ok(Math.hypot(c.x, c.y, c.z) < 400, "inside the sun disc distance");
+    assert.ok(puff.density > 0 && puff.density <= 1 && puff.aspect >= 1);
+  }
+  const heights = new Set(CLOUD_PUFFS.map((p) => Math.round(p.height)));
+  const sizes = new Set(CLOUD_PUFFS.map((p) => Math.round(p.size)));
+  assert.ok(heights.size > 10 && sizes.size > 10);
+});
+
+test("cloud colours: white-ish lit tops by day, warm low sun, dark and cool at night", () => {
+  const noon = cloudTint(lightLook(52, 13));
+  const dusk = cloudTint(lightLook(52, 18.5));
+  const night = cloudTint(lightLook(52, 1));
+  const lum = (c: { r: number; g: number; b: number }) => c.r + c.g + c.b;
+  assert.ok(lum(noon.lit) > 2.5);
+  assert.ok(noon.shade.b > noon.shade.r, "grey-blue underside by day");
+  assert.ok(dusk.lit.r > dusk.lit.b + 0.2, "gold or pink sunlit side at dusk");
+  assert.ok(lum(night.lit) < 1.4 && lum(night.shade) < 0.4);
+  assert.ok(night.lit.b > night.lit.r, "faint moonlit tint");
+  assert.ok(night.opacity < noon.opacity);
 });

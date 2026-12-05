@@ -123,8 +123,10 @@ export function formatClock(hours: number): string {
 }
 
 /**
- * Clouds. One layout feeds both the meshes in the sky and the daylight, so a
- * cloud that crosses the sun is the same cloud that dims the light.
+ * Clouds. One layout feeds both the sky shader and the daylight, so a cloud
+ * that crosses the sun is the same cloud that dims the light. Each puff is a
+ * camera-facing sprite (see cloud-shader.ts); the sun test is made on that same
+ * sprite, in the plane the viewer sees.
  */
 export type CloudPuff = {
   /** Plan angle around the cloud deck centre, before the deck turns. */
@@ -133,19 +135,64 @@ export type CloudPuff = {
   radius: number;
   /** Altitude of the puff centre above the deck origin, metres. */
   height: number;
-  /** Plan radius of the whole puff (its blobs together), metres. */
+  /** Radius of the dense core, metres. The sprite reaches `CLOUD_REACH` times this. */
   size: number;
-  /** Blob count. Only the meshes care. */
-  blobs: number;
+  /** Width over height of the cloud. */
+  aspect: number;
+  /** Peak opacity of the core, 0..1. Thin puffs dim the sun less. */
+  density: number;
+  /** Shape seed for the noise. */
+  seed: number;
 };
 
-export const CLOUD_PUFFS: readonly CloudPuff[] = Array.from({ length: 14 }, (_, i) => ({
-  angle: (i / 14) * Math.PI * 2 + 0.35,
-  radius: 52 + ((i * 5) % 7) * 24,
-  height: 58 + (i % 4) * 16,
-  size: 20 + (i % 3) * 4,
-  blobs: 3 + (i % 2),
-}));
+/** Sprite half-extent over `size`. The shader and the sun test both use it. */
+export const CLOUD_REACH = 1.7;
+
+/** Small deterministic generator, so the layout is the same everywhere. */
+function layoutRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function makeCloudLayout(): CloudPuff[] {
+  const rand = layoutRng(0xc10d5);
+  const puffs: CloudPuff[] = [];
+  // Near field: billowy cumulus overhead and around you.
+  const near = 16;
+  for (let i = 0; i < near; i++) {
+    puffs.push({
+      angle: ((i + rand() * 0.7) / near) * Math.PI * 2,
+      radius: 25 + rand() * 195,
+      height: 62 + rand() * 50,
+      size: 20 + rand() * 18,
+      aspect: 1.15 + rand() * 0.75,
+      density: 0.7 + rand() * 0.3,
+      seed: rand() * 10,
+    });
+  }
+  // Far bank: wider, lower, thinner clouds that sit toward the horizon.
+  const far = 10;
+  for (let i = 0; i < far; i++) {
+    puffs.push({
+      angle: ((i + rand() * 0.6) / far) * Math.PI * 2 + 0.3,
+      radius: 250 + rand() * 100,
+      height: 50 + rand() * 40,
+      size: 38 + rand() * 24,
+      aspect: 1.6 + rand() * 0.9,
+      density: 0.55 + rand() * 0.3,
+      seed: rand() * 10,
+    });
+  }
+  return puffs;
+}
+
+export const CLOUD_PUFFS: readonly CloudPuff[] = makeCloudLayout();
 
 /** Puff centre after the deck has turned by `deckYaw` radians (Babylon rotation.y). */
 export function puffCentre(
@@ -158,10 +205,19 @@ export function puffCentre(
 }
 
 /**
+ * Vertical squash of a sprite seen at `elev` (sine of its elevation): clouds
+ * near the horizon are seen edge-on and look flat. The shader uses the same curve.
+ */
+export function puffFlatten(elev: number): number {
+  return 0.42 + 0.58 * smoothstep(0.05, 0.6, elev);
+}
+
+/**
  * How much cloud sits on the line from `eye` to the sun, 0 (clear) to 1
- * (fully covered). Each puff is a disc at its own altitude: the ray is carried
- * up to that altitude and judged by how deep inside the disc it lands.
- * Smooth in the eye, the sun and the deck turn, so light never pops.
+ * (fully covered). The ray is carried to the plane of each sprite (the one that
+ * faces the eye) and judged by how deep inside its ellipse it lands, with the
+ * same squash the sprite is drawn with. Smooth in the eye, the sun and the deck
+ * turn, so light never pops.
  */
 export function cloudCover(
   eye: { x: number; y: number; z: number },
@@ -170,18 +226,82 @@ export function cloudCover(
   puffs: readonly CloudPuff[] = CLOUD_PUFFS,
 ): number {
   if (toSun.up <= 0.02) return 0;
+  // Scene axes: x east, y up, z north.
+  const sx = toSun.east;
+  const sy = toSun.up;
+  const sz = toSun.north;
   let clear = 1;
   for (const puff of puffs) {
     const c = puffCentre(puff, deckYaw);
-    const t = (c.y - eye.y) / toSun.up;
-    if (t <= 0) continue;
-    const px = eye.x + toSun.east * t;
-    const pz = eye.z + toSun.north * t;
-    const d = Math.hypot(px - c.x, pz - c.z);
-    const inside = 1 - smoothstep(puff.size * 0.45, puff.size * 1.05, d);
+    const dx = c.x - eye.x;
+    const dy = c.y - eye.y;
+    const dz = c.z - eye.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 1) continue;
+    const vx = dx / dist;
+    const vy = dy / dist;
+    const vz = dz / dist;
+    const facing = sx * vx + sy * vy + sz * vz;
+    if (facing <= 0.05) continue;
+    // Sun ray point in the sprite plane, relative to the puff centre.
+    const k = dist / facing;
+    const ox = sx * k - dx;
+    const oy = sy * k - dy;
+    const oz = sz * k - dz;
+    // Sprite axes, the same as the vertex shader builds.
+    const hl = Math.hypot(vx, vz);
+    const rx = hl > 0.001 ? vz / hl : 1;
+    const rz = hl > 0.001 ? -vx / hl : 0;
+    const ux = vy * rz;
+    const uy = vz * rx - vx * rz;
+    const uz = -vy * rx;
+    const x = (ox * rx + oz * rz) / puff.aspect;
+    const y = (ox * ux + oy * uy + oz * uz) / puffFlatten(vy);
+    const inside =
+      puff.density * (1 - smoothstep(puff.size * 0.45, puff.size * 1.05, Math.hypot(x, y)));
     clear *= 1 - inside;
   }
   return 1 - clear;
+}
+
+export type CloudTint = {
+  /** Colour of the sunlit side. */
+  lit: { r: number; g: number; b: number };
+  /** Colour of the side away from the light: grey-blue by day, violet at dusk. */
+  shade: { r: number; g: number; b: number };
+  /** Horizon haze the far clouds melt into. */
+  haze: { r: number; g: number; b: number };
+  /** Overall opacity of the layer. */
+  opacity: number;
+};
+
+function mix3(
+  a: { r: number; g: number; b: number },
+  b: { r: number; g: number; b: number },
+  t: number,
+): { r: number; g: number; b: number } {
+  return { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t };
+}
+
+/**
+ * Cloud colours for the time of day. White tops by day, gold and pink low sun,
+ * dark violet-grey at night with a faint moonlit edge.
+ */
+export function cloudTint(look: LightLook): CloudTint {
+  const day = look.day;
+  const warm = look.warmth;
+  const moonLit = { r: 0.3, g: 0.36, b: 0.52 };
+  const dayLit = {
+    r: look.sun.r,
+    g: look.sun.g * (1 - 0.12 * warm),
+    b: look.sun.b * (1 - 0.06 * warm),
+  };
+  const lit = mix3(moonLit, dayLit, day);
+  const nightShade = { r: 0.05, g: 0.06, b: 0.11 };
+  const dayShade = { r: 0.5, g: 0.58, b: 0.72 };
+  const duskShade = { r: 0.5, g: 0.38, b: 0.5 };
+  const shade = mix3(mix3(nightShade, dayShade, day), duskShade, 0.75 * warm);
+  return { lit, shade, haze: look.sky, opacity: 0.82 + 0.16 * day };
 }
 
 export type CloudLight = {

@@ -5,12 +5,14 @@ import {
   DAY_SECONDS,
   cloudCover,
   cloudLight,
+  cloudTint,
   formatClock,
   lightLook,
   sunVector,
   wrapHours,
 } from "./sun";
 import { isUnderAnimated } from "./animated";
+import { CLOUD_FRAG, CLOUD_VERT } from "./cloud-shader";
 import { INTERACT, POD } from "./placements";
 import { applyQuest, awaken } from "./settlement-store";
 import { loadTerrainPatch, samplePatch } from "./terrain";
@@ -437,6 +439,8 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       VertexData,
       TransformNode,
       DynamicTexture,
+      ShaderMaterial,
+      Mesh,
     } = await import("@babylonjs/core");
 
     if (!open || cellId !== cell) return;
@@ -497,35 +501,57 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
     sunHalo.billboardMode = 7;
     sunHalo.isPickable = false;
 
-    const cloudMat = new StandardMaterial("cloud", scene);
-    cloudMat.diffuseColor = new Color3(0.96, 0.96, 0.97);
-    cloudMat.specularColor = new Color3(0.02, 0.02, 0.02);
-    cloudMat.emissiveColor = new Color3(0.06, 0.06, 0.07);
+    // Clouds are sprites with a noise shader. The layout is shared with sun.ts, so the
+    // clouds you see are the ones that dim the sun. Phones get fewer octaves and light taps.
+    const cloudMat = new ShaderMaterial(
+      "cloud",
+      scene,
+      { vertexSource: CLOUD_VERT, fragmentSource: CLOUD_FRAG },
+      {
+        attributes: ["position", "color"],
+        uniforms: [
+          "world",
+          "viewProjection",
+          "cameraPosition",
+          "uSunDir",
+          "uLit",
+          "uShade",
+          "uHaze",
+          "uOpacity",
+          "uTime",
+        ],
+        defines: coarse ? ["#define OCT 2", "#define TAPS 2"] : ["#define OCT 3", "#define TAPS 3"],
+        needAlphaBlending: true,
+      },
+    );
     cloudMat.backFaceCulling = false;
-    // The layout is shared with sun.ts so the clouds you see are the ones that dim the sun.
+    cloudMat.disableDepthWrite = true;
+    cloudMat.alphaMode = Engine.ALPHA_COMBINE;
     const clouds = new TransformNode("sky-clouds", scene);
     CLOUD_PUFFS.forEach((spec, i) => {
-      const puff = new TransformNode(`cloud-${i}`, scene);
-      puff.parent = clouds;
-      puff.position.set(
+      const sprite = new Mesh(`cloud-${i}`, scene);
+      const data = new VertexData();
+      data.positions = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0];
+      data.indices = [0, 1, 2, 0, 2, 3];
+      const attr = [spec.seed, spec.density, spec.aspect, spec.size];
+      data.colors = [...attr, ...attr, ...attr, ...attr];
+      data.applyToMesh(sprite);
+      sprite.parent = clouds;
+      sprite.position.set(
         Math.cos(spec.angle) * spec.radius,
         spec.height,
         Math.sin(spec.angle) * spec.radius,
       );
-      puff.rotation.y = spec.angle * 1.7;
-      for (let k = 0; k < spec.blobs; k++) {
-        const blob = MeshBuilder.CreateSphere(
-          `cloud-${i}-${k}`,
-          { diameter: 16 + (k % 3) * 7, segments: 8 },
-          scene,
-        );
-        blob.parent = puff;
-        blob.position.set((k - 1) * 9, (k % 2) * 2.2, ((k % 3) - 1) * 4);
-        blob.scaling.set(1.35, 0.38, 1);
-        blob.material = cloudMat;
-        blob.isPickable = false;
-      }
+      sprite.material = cloudMat;
+      sprite.isPickable = false;
+      // The sprite is built in the vertex shader; its bounds here mean nothing.
+      sprite.alwaysSelectAsActiveMesh = true;
     });
+    let cloudClock = 0;
+    const cloudLit = new Color3(1, 1, 1);
+    const cloudShade = new Color3(0.5, 0.58, 0.72);
+    const cloudHaze = new Color3(0.5, 0.6, 0.8);
+    const cloudSunDir = new Vector3(0, 1, 0);
 
     scene.fogMode = SceneClass.FOGMODE_EXP2;
     scene.fogDensity = 0.0042;
@@ -946,6 +972,19 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
         coverSmooth < 0 ? rawCover : coverSmooth + (rawCover - coverSmooth) * Math.min(1, dtMs / 350);
       const cover = coverSmooth * look.day;
       const cloudy = cloudLight(cover, SHADOW_DARKNESS);
+      // Cloud colours and the light they are shaded from (sun by day, moon at night).
+      const tint = cloudTint(look);
+      cloudClock += dtMs / 1000;
+      cloudLit.set(tint.lit.r, tint.lit.g, tint.lit.b);
+      cloudShade.set(tint.shade.r, tint.shade.g, tint.shade.b);
+      cloudHaze.set(tint.haze.r, tint.haze.g, tint.haze.b);
+      cloudSunDir.set(-look.x, -look.y, -look.z);
+      cloudMat.setColor3("uLit", cloudLit);
+      cloudMat.setColor3("uShade", cloudShade);
+      cloudMat.setColor3("uHaze", cloudHaze);
+      cloudMat.setVector3("uSunDir", cloudSunDir);
+      cloudMat.setFloat("uOpacity", tint.opacity);
+      cloudMat.setFloat("uTime", cloudClock);
       sun.direction.set(look.x, look.y, look.z);
       sun.diffuse.set(look.sun.r, look.sun.g, look.sun.b);
       sun.specular.set(look.sun.r, look.sun.g, look.sun.b);
