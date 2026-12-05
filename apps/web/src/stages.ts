@@ -4669,7 +4669,9 @@ function buildAgrokruh(
     mast.position.y = boomH / 2;
     mast.material = m.rail;
     mast.isPickable = false;
-    mast.doNotSyncBoundingInfo = true;
+    // These arms spin. Leaving doNotSyncBoundingInfo set would freeze their
+    // world AABBs at the farm origin, so they vanish whenever the tower is off
+    // screen — but they still cast a shadow on the bed.
 
     // Radial boom from hub toward rim (depth along local +Z).
     const boom = armKit("Agro arm boom", `agro-arm-boom-${bi}`, () =>
@@ -4683,7 +4685,6 @@ function buildAgrokruh(
     boom.position.set(0, boomH, Math.max(0.5, armLen - wheelR * 0.3) / 2);
     boom.material = m.rail;
     boom.isPickable = false;
-    boom.doNotSyncBoundingInfo = true;
 
     // Carriage / tool head just inside the wheel.
     const head = armKit("Agro arm head", `agro-arm-head-${bi}`, () =>
@@ -4697,7 +4698,6 @@ function buildAgrokruh(
     head.position.set(0, boomH - 0.02, armLen - wheelR - 0.45);
     head.material = m.column;
     head.isPickable = false;
-    head.doNotSyncBoundingInfo = true;
 
     // Drive wheel on the perimeter: axle radial (local Z), disk vertical in the
     // tangent plane so it rolls along the circle as the arm spins.
@@ -4713,7 +4713,6 @@ function buildAgrokruh(
     wheel.position.set(0, wheelR, armLen);
     wheel.material = m.rail;
     wheel.isPickable = false;
-    wheel.doNotSyncBoundingInfo = true;
 
     // Drop from boom tip down to the perimeter wheel.
     const drop = armKit("Agro arm drop", `agro-arm-drop-${bi}`, () =>
@@ -4727,7 +4726,6 @@ function buildAgrokruh(
     drop.position.set(0, (boomH + wheelR) / 2, armLen);
     drop.material = m.rail;
     drop.isPickable = false;
-    drop.doNotSyncBoundingInfo = true;
 
     // Slow spin so arms read as working units (full detail only).
     if (detail === "full") {

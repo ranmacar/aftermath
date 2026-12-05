@@ -873,7 +873,10 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       }): void => {
         const meshes = node.getChildMeshes?.(false) ?? [];
         for (const mesh of meshes) {
-          if (mesh.isDisposed() || !mesh.isEnabled() || mesh.getTotalVertices() <= 0) continue;
+          // Include currently disabled parts (the build gantry starts hidden).
+          // The shadow pass itself skips hidden meshes, so they begin to cast
+          // once they appear. Skipping them here would leave them shadowless.
+          if (mesh.isDisposed() || mesh.getTotalVertices() <= 0) continue;
           if (receivesShadow(mesh.name)) mesh.receiveShadows = true;
           if (!castsShadow(mesh)) continue;
           shadows.addShadowCaster(mesh, false);
