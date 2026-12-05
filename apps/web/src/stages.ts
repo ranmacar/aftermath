@@ -616,6 +616,54 @@ function buildExcavateStage(
   mountPitchedSolarOnColumn(scene, bab, parent, m, EXCAVATE_COLUMN_TOP);
 }
 
+/** Basement storeys below grade, evenly dividing the pit depth. */
+export const BASEMENT_STOREYS = 4;
+const BASEMENT_H = EXCAVATE_DEPTH / BASEMENT_STOREYS;
+/** Lift-shaft radius the basement slabs leave open around the buried container. */
+const BASEMENT_CORE_R = 1.9;
+/** Underside of basement slab j (0 = lowest, resting on the pit floor). */
+function basementSlabY(j: number): number {
+  return -EXCAVATE_DEPTH + j * BASEMENT_H;
+}
+
+/** Flat ring slab from y=-h/2..h/2 with explicit normals; draw with a two-sided material. */
+function buildRingSlab(scene: Scene, name: string, rIn: number, rOut: number, h: number, segs = 48): Mesh {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  const quad = (pts: number[][], n: number[]) => {
+    const base = positions.length / 3;
+    for (const q of pts) {
+      positions.push(...q);
+      normals.push(...n);
+    }
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  const pt = (r: number, a: number, y: number) => [Math.cos(a) * r, y, Math.sin(a) * r];
+  for (let i = 0; i < segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    const b = ((i + 1) / segs) * Math.PI * 2;
+    const mid = (a + b) / 2;
+    quad([pt(rIn, a, h / 2), pt(rOut, a, h / 2), pt(rOut, b, h / 2), pt(rIn, b, h / 2)], [0, 1, 0]);
+    quad([pt(rIn, a, -h / 2), pt(rIn, b, -h / 2), pt(rOut, b, -h / 2), pt(rOut, a, -h / 2)], [0, -1, 0]);
+    quad(
+      [pt(rOut, a, -h / 2), pt(rOut, b, -h / 2), pt(rOut, b, h / 2), pt(rOut, a, h / 2)],
+      [Math.cos(mid), 0, Math.sin(mid)],
+    );
+    quad(
+      [pt(rIn, a, -h / 2), pt(rIn, a, h / 2), pt(rIn, b, h / 2), pt(rIn, b, -h / 2)],
+      [-Math.cos(mid), 0, -Math.sin(mid)],
+    );
+  }
+  const vd = new VertexData();
+  vd.positions = positions;
+  vd.normals = normals;
+  vd.indices = indices;
+  const mesh = new Mesh(name, scene);
+  vd.applyToMesh(mesh);
+  return mesh;
+}
+
 /**
  * Last stage: set out the ring, pitch the roof, dig and berm, pour the column,
  * slip the basement, then each floor as beams, rings, slab and a wall with
@@ -623,8 +671,8 @@ function buildExcavateStage(
  * holds, then the loop repeats.
  */
 const GANTRY_FLOORS = 3;
-/** Build runs to ~71.5s; the rest is the finished shell sitting in the light. */
-const GANTRY_LOOP_S = 96;
+/** Build runs to ~80s; the rest is the finished shell sitting in the light. */
+const GANTRY_LOOP_S = 100;
 /** Outer shell thickness. The 2.5 m balcony zone is not solid wall. */
 const OUTER_WALL_T = 0.4;
 
@@ -728,19 +776,29 @@ function buildGantryStage(
     rings: import("@babylonjs/core").Mesh[];
     ringR: number[];
     slab: import("@babylonjs/core").Mesh;
+    /** Stage-local height of the slab's underside. */
+    baseY: number;
+    /** Beam inner end and length along the spoke. */
+    r0: number;
+    len: number;
   };
-  const decks: FloorDeck[] = [];
-  for (let i = 0; i < GANTRY_FLOORS; i++) {
-    const y = i * FH + slabH / 2;
+  /**
+   * One deck: radial beams, concentric rings and a slab. Floors above grade use
+   * the CAD kit slab with the column hole; basement decks start at the lift shaft
+   * and use a plain ring slab. `r0` is where the beams begin.
+   */
+  const makeDeck = (tag: string, baseY: number, r0: number, basement: boolean): FloorDeck => {
+    const y = baseY + slabH / 2;
+    const len = beamR1 - r0;
     const beams: import("@babylonjs/core").Mesh[] = [];
     for (let b = 0; b < beamCount; b++) {
-      const spoke = new TransformNode(`spoke-${i}-${b}`, scene);
+      const spoke = new TransformNode(`spoke-${tag}-${b}`, scene);
       spoke.parent = parent;
       spoke.position.y = y;
       spoke.rotation.y = (b / beamCount) * Math.PI * 2;
-      const beam = kitMesh("gantry_kit", "Deck beam", `beam-${i}-${b}`, () =>
+      const beam = kitMesh("gantry_kit", "Deck beam", `beam-${tag}-${b}`, () =>
         MeshBuilder.CreateCylinder(
-          `beam-${i}-${b}`,
+          `beam-${tag}-${b}`,
           { height: beamLen, diameter: 0.34, tessellation: 10 },
           scene,
         ),
@@ -748,55 +806,72 @@ function buildGantryStage(
       beam.material = m.floor;
       beam.parent = spoke;
       beam.rotation.z = Math.PI / 2;
-      beam.position.x = beamR0 + beamLen / 2;
+      beam.position.x = r0 + len / 2;
       beam.isVisible = false;
       beams.push(beam);
     }
     const rings: import("@babylonjs/core").Mesh[] = [];
     const ringR: number[] = [];
     for (let r = 0; r < ringCount; r++) {
-      const radius = beamR0 + ((r + 1) / ringCount) * beamLen;
-      const ring = kitMesh("gantry_kit", `Deck ring ${r}`, `ring-${i}-${r}`, () =>
+      const radius = r0 + ((r + 1) / ringCount) * len;
+      const baked = beamR0 + ((r + 1) / ringCount) * beamLen;
+      const ring = kitMesh("gantry_kit", `Deck ring ${r}`, `ring-${tag}-${r}`, () =>
         MeshBuilder.CreateTorus(
-          `ring-${i}-${r}`,
-          { diameter: radius * 2, thickness: 0.36, tessellation: 36 },
+          `ring-${tag}-${r}`,
+          { diameter: baked * 2, thickness: 0.36, tessellation: 36 },
           scene,
         ),
       );
       ring.material = m.floor;
       ring.parent = parent;
       ring.position.y = y;
+      // Rings baked for the floors above are rescaled to this deck's radius.
+      ring.scaling.x = radius / baked;
+      ring.scaling.z = radius / baked;
       ring.isVisible = false;
       rings.push(ring);
       ringR.push(radius);
     }
-    const slab = kitMesh("gantry_kit", "Deck slab", `full-slab-${i}`, () => {
-      const disc = MeshBuilder.CreateCylinder(
-        `full-slab-src-${i}`,
-        { height: slabH, diameter: OUTER_R * 2, tessellation: 48 },
-        scene,
-      );
-      disc.isVisible = false;
-      const hole = MeshBuilder.CreateCylinder(
-        `full-slab-hole-${i}`,
-        { height: slabH + 0.2, diameter: POD.tubeDiameter + 0.4, tessellation: 24 },
-        scene,
-      );
-      hole.isVisible = false;
-      const csg = CSG.FromMesh(disc).subtract(CSG.FromMesh(hole)).toMesh(
-        `full-slab-${i}`,
-        m.floor,
-        scene,
-      );
-      disc.dispose();
-      hole.dispose();
-      return csg;
-    });
-    slab.material = m.floor;
+    let slab: Mesh;
+    if (basement) {
+      slab = buildRingSlab(scene, `basement-slab-${tag}`, BASEMENT_CORE_R, OUTER_R - OUTER_WALL_T - 0.05, slabH);
+      slab.material = m.floorTwoSided;
+    } else {
+      slab = kitMesh("gantry_kit", "Deck slab", `full-slab-${tag}`, () => {
+        const disc = MeshBuilder.CreateCylinder(
+          `full-slab-src-${tag}`,
+          { height: slabH, diameter: OUTER_R * 2, tessellation: 48 },
+          scene,
+        );
+        disc.isVisible = false;
+        const hole = MeshBuilder.CreateCylinder(
+          `full-slab-hole-${tag}`,
+          { height: slabH + 0.2, diameter: POD.tubeDiameter + 0.4, tessellation: 24 },
+          scene,
+        );
+        hole.isVisible = false;
+        const csg = CSG.FromMesh(disc).subtract(CSG.FromMesh(hole)).toMesh(
+          `full-slab-${tag}`,
+          m.floor,
+          scene,
+        );
+        disc.dispose();
+        hole.dispose();
+        return csg;
+      });
+      slab.material = m.floor;
+    }
     slab.parent = parent;
     slab.position.y = y;
     slab.isVisible = false;
-    decks.push({ beams, rings, ringR, slab });
+    return { beams, rings, ringR, slab, baseY, r0, len };
+  };
+  const decks: FloorDeck[] = [];
+  for (let i = 0; i < GANTRY_FLOORS; i++) decks.push(makeDeck(`${i}`, i * FH, beamR0, false));
+  // Basement storeys inside the pit, built bottom-up like the floors above.
+  const bDecks: FloorDeck[] = [];
+  for (let j = 0; j < BASEMENT_STOREYS; j++) {
+    bDecks.push(makeDeck(`b${j}`, basementSlabY(j), BASEMENT_CORE_R + 0.2, true));
   }
 
   const shellOuterD = OUTER_R * 2;
@@ -1058,6 +1133,29 @@ function buildGantryStage(
     mesh.position.y = bottom + h / 2;
   };
 
+  let pitFraction = -1;
+  const setPit = (f: number): void => {
+    if (!ground || Math.abs(f - pitFraction) < 1e-4) return;
+    pitFraction = f;
+    setTerrainPitFraction(ground, pitX, pitZ, OUTER_R, gradeY, EXCAVATE_DEPTH, f);
+  };
+  const pitMax = -0.03;
+  // Backfill ring: soil between the tower wall and the pit edge, risen with the walls.
+  const dirtTwoSided = m.dirt.clone("st-dirt-2s");
+  dirtTwoSided.backFaceCulling = false;
+  const fillRing = buildRingSlab(scene, "build-backfill", OUTER_R - 0.1, OUTER_R + 2.4, 1);
+  fillRing.material = dirtTwoSided;
+  fillRing.parent = parent;
+  fillRing.isVisible = false;
+  fillRing.isPickable = false;
+
+  const B_BEAM = 0.8;
+  const B_RING = 0.8;
+  const B_SLAB = 0.8;
+  const B_WALL = 1.4;
+  const B_STEP = B_BEAM + B_RING + B_SLAB + B_WALL;
+  const B_FILL = 1.2;
+  const basementEnd = 26 + BASEMENT_STOREYS * B_STEP + B_FILL;
   const apply = (t: number): void => {
     const digEnd = 16;
     const colEnd = 26;
@@ -1070,31 +1168,34 @@ function buildGantryStage(
     let pour = false;
     let trolleyX = boomLen * 0.55;
 
-    const hideFloor = (floor: number): void => {
-      const deck = decks[floor]!;
+    const hideDeck = (deck: FloorDeck): void => {
       for (const beam of deck.beams) beam.isVisible = false;
       for (const ring of deck.rings) ring.isVisible = false;
       deck.slab.isVisible = false;
     };
-    const setSlab = (floor: number, u: number): void => {
-      const slab = decks[floor]!.slab;
+    const hideAll = (): void => {
+      for (const deck of decks) hideDeck(deck);
+      for (const deck of bDecks) hideDeck(deck);
+      fillRing.isVisible = false;
+    };
+    const setSlab = (deck: FloorDeck, u: number): void => {
+      const slab = deck.slab;
       const shown = u > 0.02;
       slab.isVisible = shown;
       slab.scaling.x = shown ? u : 1;
       slab.scaling.z = shown ? u : 1;
     };
-    const setBeams = (floor: number, shown: number): void => {
-      decks[floor]!.beams.forEach((beam, b) => {
+    const setBeams = (deck: FloorDeck, shown: number): void => {
+      deck.beams.forEach((beam, b) => {
         const su = Math.min(1, Math.max(0, shown - b));
         beam.isVisible = su > 0.02;
-        beam.scaling.y = su;
-        beam.position.x = beamR0 + (beamLen * su) / 2;
+        beam.scaling.y = (su * deck.len) / beamLen;
+        beam.position.x = deck.r0 + (deck.len * su) / 2;
       });
     };
-    const setRings = (floor: number, shown: number): void => {
-      const deck = decks[floor]!;
+    const setRings = (deck: FloorDeck, shown: number): void => {
       const tubeR = 0.18;
-      const base = floor * FH + 0.02;
+      const base = deck.baseY + 0.02;
       deck.rings.forEach((ring, r) => {
         const su = Math.min(1, Math.max(0, shown - r));
         ring.isVisible = su > 0.02;
@@ -1102,9 +1203,16 @@ function buildGantryStage(
         ring.position.y = base + tubeR * su;
       });
     };
+    /** Backfill between the tower wall and the pit edge, risen to `level` (stage-local y). */
+    const setFill = (level: number): void => {
+      const h = level - pitBottom;
+      fillRing.isVisible = h > 0.05;
+      fillRing.scaling.y = Math.max(h, 0.001);
+      fillRing.position.y = pitBottom + h / 2;
+    };
 
     if (t < digEnd) {
-      for (let i = 0; i < GANTRY_FLOORS; i++) hideFloor(i);
+      hideAll();
       setSlip(0);
       slipForm.isVisible = false;
       container.isVisible = true;
@@ -1122,9 +1230,7 @@ function buildGantryStage(
         bermT = 0;
         setGrowY(baseWall, pitBottom, baseH, 0);
         baseForm.isVisible = false;
-        if (ground) {
-          setTerrainPitFraction(ground, pitX, pitZ, OUTER_R, gradeY, EXCAVATE_DEPTH, 0);
-        }
+        setPit(0);
         gantry.setEnabled(u > 0.55);
         carriageY = 0.4;
         trolleyX = boomLen;
@@ -1139,17 +1245,7 @@ function buildGantryStage(
         bermT = u;
         setGrowY(baseWall, pitBottom, baseH, 0);
         baseForm.isVisible = false;
-        if (ground) {
-          setTerrainPitFraction(
-            ground,
-            pitX,
-            pitZ,
-            OUTER_R,
-            gradeY,
-            EXCAVATE_DEPTH,
-            u,
-          );
-        }
+        setPit(u);
         gantry.setEnabled(true);
         carriageY = 1.6 + u * 1.2;
         trolleyX = boomLen * 0.9;
@@ -1157,16 +1253,14 @@ function buildGantryStage(
         spin = t * 0.8;
       }
     } else if (t < colEnd) {
-      for (let i = 0; i < GANTRY_FLOORS; i++) hideFloor(i);
+      hideAll();
       setSlip(0);
       slipForm.isVisible = false;
       setGrowY(baseWall, pitBottom, baseH, 0);
       baseForm.isVisible = false;
       container.isVisible = true;
       container.position.y = pitBottom + POD.length / 2;
-      if (ground) {
-        setTerrainPitFraction(ground, pitX, pitZ, OUTER_R, gradeY, EXCAVATE_DEPTH, 1);
-      }
+      setPit(1);
       const u = (t - digEnd) / (colEnd - digEnd);
       bermT = 1;
       pour = true;
@@ -1175,48 +1269,104 @@ function buildGantryStage(
       dip = 0.08;
       spin = t * 0.5;
       trolleyX = 1.4;
-    } else if (t < colEnd + 8) {
-      for (let i = 0; i < GANTRY_FLOORS; i++) hideFloor(i);
+    } else if (t < basementEnd) {
+      // Basement: each storey gets its deck, then its wall goes up, then the soil
+      // outside that wall is backfilled. The inside of the tower stays hollow.
+      hideAll();
       setSlip(0);
       slipForm.isVisible = false;
       container.isVisible = true;
       container.position.y = pitBottom + POD.length / 2;
-      if (ground) {
-        setTerrainPitFraction(ground, pitX, pitZ, OUTER_R, gradeY, EXCAVATE_DEPTH, 1);
-      }
+      setPit(1);
       bermT = 1;
-      const u = (t - colEnd) / 8;
-      setGrowY(baseWall, pitBottom, baseH, u);
-      const top = pitBottom + baseH * u;
-      baseForm.isVisible = u > 0.02 && u < 0.995;
-      baseForm.position.y = top + formH / 2 - 0.08;
-      carriageY = Math.max(1.8, top + formH + 0.3);
+      const s = t - colEnd;
+      let wallTopB = pitBottom;
+      let fillLevel = pitBottom;
+      let forming = false;
+      carriageY = 1.8;
       spin = t * 0.55;
       trolleyX = boomLen * 0.92;
-      pour = u < 0.995;
+      pour = false;
       dip = 0.08;
       columnTop = Math.max(columnTop, 2.4);
+      for (let j = 0; j < BASEMENT_STOREYS; j++) {
+        const deck = bDecks[j]!;
+        const y0 = basementSlabY(j);
+        const local = s - j * B_STEP;
+        // Soil follows the wall: it rises once this storey's wall is complete.
+        const v = Math.min(1, Math.max(0, (local - B_STEP) / B_FILL));
+        if (v > 0) fillLevel = Math.max(fillLevel, y0 + BASEMENT_H * v);
+        if (local < 0) continue;
+        if (local >= B_STEP) {
+          setBeams(deck, beamCount);
+          setRings(deck, ringCount);
+          setSlab(deck, 1);
+          wallTopB = y0 + BASEMENT_H;
+          continue;
+        }
+        carriageY = y0 + 1.65;
+        wallTopB = y0;
+        if (local < B_BEAM) {
+          const u = local / B_BEAM;
+          const shown = u * beamCount;
+          setBeams(deck, shown);
+          const idx = Math.min(beamCount - 1, Math.floor(shown));
+          spin = (idx / beamCount) * Math.PI * 2;
+          trolleyX = deck.r0 + deck.len * (shown - idx);
+          pour = true;
+          dip = 0.06;
+        } else if (local < B_BEAM + B_RING) {
+          const u = (local - B_BEAM) / B_RING;
+          const shown = u * ringCount;
+          setBeams(deck, beamCount);
+          setRings(deck, shown);
+          const idx = Math.min(ringCount - 1, Math.floor(shown));
+          spin = u * ringCount * Math.PI * 2;
+          trolleyX = deck.ringR[idx] ?? beamR1;
+          pour = true;
+          dip = 0.06;
+        } else if (local < B_BEAM + B_RING + B_SLAB) {
+          const u = (local - B_BEAM - B_RING) / B_SLAB;
+          setBeams(deck, beamCount);
+          setRings(deck, ringCount);
+          setSlab(deck, u);
+          spin = u * Math.PI * 2;
+          trolleyX = deck.r0 + deck.len * u;
+          pour = true;
+          dip = 0.05;
+        } else {
+          setBeams(deck, beamCount);
+          setRings(deck, ringCount);
+          setSlab(deck, 1);
+          const u = Math.min(1, (local - B_BEAM - B_RING - B_SLAB) / B_WALL);
+          wallTopB = y0 + BASEMENT_H * u;
+          forming = u > 0.02 && u < 0.995;
+          pour = forming;
+          dip = 0.05;
+          spin = t * 0.5;
+          trolleyX = boomLen * 0.88;
+          carriageY = wallTopB + formH + 0.35;
+        }
+      }
+      setGrowY(baseWall, pitBottom, baseH, (wallTopB - pitBottom) / baseH);
+      baseForm.isVisible = forming;
+      baseForm.position.y = wallTopB + formH / 2 - 0.08;
+      setFill(Math.min(fillLevel, pitMax));
     } else {
       bermT = 1;
       container.isVisible = true;
       container.position.y = pitBottom + POD.length / 2;
+      setPit(1);
+      for (const deck of bDecks) {
+        setBeams(deck, beamCount);
+        setRings(deck, ringCount);
+        setSlab(deck, 1);
+      }
+      setFill(pitMax);
       setGrowY(baseWall, pitBottom, baseH, 1);
       baseForm.isVisible = false;
       columnTop = 2.4;
-      const after = t - (colEnd + 8);
-      if (ground) {
-        // First slab starts now — put the spoil back so the basement is buried.
-        const filled = Math.min(1, after / 1.6);
-        setTerrainPitFraction(
-          ground,
-          pitX,
-          pitZ,
-          OUTER_R,
-          gradeY,
-          EXCAVATE_DEPTH,
-          1 - filled,
-        );
-      }
+      const after = t - basementEnd;
       const beamSpan = 3;
       const ringSpan = 3;
       const slabSpan = 2.5;
@@ -1229,13 +1379,13 @@ function buildGantryStage(
       for (let i = 0; i < GANTRY_FLOORS; i++) {
         const local = after - i * step;
         if (local < 0) {
-          hideFloor(i);
+          hideDeck(decks[i]!);
           continue;
         }
         if (local >= step) {
-          setBeams(i, beamCount);
-          setRings(i, ringCount);
-          setSlab(i, 1);
+          setBeams(decks[i]!, beamCount);
+          setRings(decks[i]!, ringCount);
+          setSlab(decks[i]!, 1);
           continue;
         }
         posed = true;
@@ -1244,9 +1394,9 @@ function buildGantryStage(
         if (local < beamSpan) {
           const u = local / beamSpan;
           const shown = u * beamCount;
-          setBeams(i, shown);
-          setRings(i, 0);
-          setSlab(i, 0);
+          setBeams(decks[i]!, shown);
+          setRings(decks[i]!, 0);
+          setSlab(decks[i]!, 0);
           const idx = Math.min(beamCount - 1, Math.floor(shown));
           spin = (idx / beamCount) * Math.PI * 2;
           trolleyX = beamR0 + beamLen * (shown - idx);
@@ -1257,9 +1407,9 @@ function buildGantryStage(
         } else if (local < meshSpan) {
           const u = (local - beamSpan) / ringSpan;
           const shown = u * ringCount;
-          setBeams(i, beamCount);
-          setRings(i, shown);
-          setSlab(i, 0);
+          setBeams(decks[i]!, beamCount);
+          setRings(decks[i]!, shown);
+          setSlab(decks[i]!, 0);
           const idx = Math.min(ringCount - 1, Math.floor(shown));
           spin = u * ringCount * Math.PI * 2;
           trolleyX = decks[i]!.ringR[idx] ?? beamR1;
@@ -1269,9 +1419,9 @@ function buildGantryStage(
           wallU = 0;
         } else if (local < meshSpan + slabSpan) {
           const u = (local - meshSpan) / slabSpan;
-          setBeams(i, beamCount);
-          setRings(i, ringCount);
-          setSlab(i, u);
+          setBeams(decks[i]!, beamCount);
+          setRings(decks[i]!, ringCount);
+          setSlab(decks[i]!, u);
           spin = u * Math.PI * 2;
           trolleyX = beamR0 + beamLen * u;
           pour = true;
@@ -1279,9 +1429,9 @@ function buildGantryStage(
           wallStoreys = i;
           wallU = 0;
         } else {
-          setBeams(i, beamCount);
-          setRings(i, ringCount);
-          setSlab(i, 1);
+          setBeams(decks[i]!, beamCount);
+          setRings(decks[i]!, ringCount);
+          setSlab(decks[i]!, 1);
           const u = Math.min(1, (local - meshSpan - slabSpan) / wallSpan);
           wallStoreys = i;
           wallU = u;
@@ -1370,7 +1520,20 @@ function buildGantryStage(
 
   apply(0);
   let elapsed = 0;
+  // `?debug` hook: park the loop at a given second to look at one phase.
+  let seeking = false;
+  parent.metadata = {
+    ...(parent.metadata ?? {}),
+    gantrySeek: (sec: number | null) => {
+      seeking = sec !== null;
+      if (sec !== null) {
+        elapsed = sec;
+        apply(sec);
+      }
+    },
+  };
   const obs = scene.onBeforeRenderObservable.add(() => {
+    if (seeking) return;
     const dt = Math.min(0.05, scene.getEngine().getDeltaTime() / 1000);
     elapsed = (elapsed + dt) % GANTRY_LOOP_S;
     apply(elapsed);
@@ -3000,6 +3163,17 @@ function buildSectorSlab(
   return mesh;
 }
 
+/** Static basement slabs inside the open pit of the 1-floor stage (stage-local). */
+function buildBasementDecks(scene: Scene, parent: TransformNode, m: ReturnType<typeof mats>): void {
+  for (let j = 0; j < BASEMENT_STOREYS; j++) {
+    const slab = buildRingSlab(scene, `basement-slab-${j}`, BASEMENT_CORE_R, INNER_R - 0.45, 0.28);
+    slab.material = m.floorTwoSided;
+    slab.parent = parent;
+    slab.position.y = basementSlabY(j) + 0.14;
+    slab.isPickable = false;
+  }
+}
+
 /**
  * Finishing touches that make the ground-floor entrance read as one:
  * a sill under the double door, a top rail joining the bridge posts, and a ramp
@@ -3749,6 +3923,8 @@ function buildRiseStage(
   const cad = buildRiseStageFromCad(scene, bab, parent, m, floors, false);
   if (!cad) buildProceduralRise(scene, bab, parent, m, floors);
   buildEntrancePolish(scene, bab, parent, m, cad);
+  // Pit still open: show the basement storeys built inside it (backfilled stages bury them).
+  if (floors === 1) buildBasementDecks(scene, parent, m);
   // CAD crowns exist for 1, 3 and 7 floors; other CAD stacks end on a mid floor.
   const capped = cad && floors !== 1 && floors !== 3 && floors !== 7;
   addAtrium(scene, bab, parent, m, floors, interiorLamp, capped ? "cap" : "full");
