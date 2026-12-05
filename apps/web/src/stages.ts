@@ -9,7 +9,7 @@ import { CSG } from "@babylonjs/core/Meshes/csg";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
-import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Plane } from "@babylonjs/core/Maths/math.plane";
 import {
   cellCenterEnu,
@@ -20,6 +20,7 @@ import { POD, TOWER_SPEC } from "./placements";
 import { spawnHabitatCrowd } from "./crowd";
 import { markAnimated } from "./animated";
 import { layoutTreeTips, type TreeTip } from "./atrium-tree";
+import { mergeStaticProps } from "./merge-static";
 import {
   cadAssetReady,
   cadPart,
@@ -4518,44 +4519,6 @@ function groundClearanceAt(
     }
   }
   return h + lift;
-}
-
-/**
- * Fold the many small static props of one farm (bushes, trees, soil beds, crop
- * pads, pivots) into one mesh per material, in the farm's own space. Hundreds of
- * separate shadow casters and draw calls become a handful. Moving parts (arms,
- * crowd) are not matched by `pattern` and stay separate.
- */
-function mergeStaticProps(root: TransformNode, pattern: RegExp, label: string): void {
-  root.computeWorldMatrix(true);
-  const toRoot = Matrix.Invert(root.getWorldMatrix());
-  const groups = new Map<unknown, Mesh[]>();
-  for (const node of root.getChildMeshes(false)) {
-    const mesh = node as Mesh;
-    if (!pattern.test(mesh.name) || mesh.getTotalVertices() <= 0 || !mesh.material) continue;
-    const list = groups.get(mesh.material) ?? [];
-    list.push(mesh);
-    groups.set(mesh.material, list);
-  }
-  let n = 0;
-  for (const meshes of groups.values()) {
-    if (meshes.length < 2) continue;
-    const parts: VertexData[] = [];
-    let verts = 0;
-    for (const mesh of meshes) {
-      verts += mesh.getTotalVertices();
-      const data = VertexData.ExtractFromMesh(mesh, false, false);
-      data.transform(mesh.computeWorldMatrix(true).multiply(toRoot));
-      parts.push(data);
-    }
-    const first = parts[0]!;
-    const merged = new Mesh(`${label}-merged-${n++}`, root.getScene());
-    first.merge(parts.slice(1), verts > 60000, false, false, true).applyToMesh(merged);
-    merged.parent = root;
-    merged.material = meshes[0]!.material;
-    merged.isPickable = false;
-    for (const mesh of meshes) mesh.dispose(false, false);
-  }
 }
 
 const AGRO_STATIC = /agro-(bush2?|soil|crop|pivot|trunk|canopy)-\d+$/;

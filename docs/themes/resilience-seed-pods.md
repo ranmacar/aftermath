@@ -2,7 +2,7 @@
 
 A solar storm knocks out the grid. Cities can't cope. What survives is whatever was prepared.
 
-In the story, someone saw it coming. In the final months before the storm, tens of thousands of shipping containers were buried upright in Faraday shells, metal enclosures that keep electrical surges out of the electronics inside. Each one is a seed pod, not a bunker. Woken, it digs a shaft, casts a caisson around a central column, and raises a tower. [Watch the tower go up](/aftermath/play/?mode=walk).
+In the story, someone saw it coming. In the final months before the storm, tens of thousands of shipping containers were buried upright in Faraday shells, metal enclosures that keep electrical surges out of the electronics inside. Each one is a seed pod, not a bunker. Woken, it digs a shaft, casts a caisson around a central column, and raises a tower. [Watch the tower go up](/aftermath/play/?mode=walk&map=free).
 
 The idea underneath: resilience is distributed. Many small, prepared places tend to ride out a shock better than one big system, and better still when they are connected. They are not islands. At mid-season the Consortium's main base, the one the city of Arbolis grows around, launches its satellites. The map lights up with every pod that made it, showing you were never alone.
 

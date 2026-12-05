@@ -5,6 +5,9 @@
  * Real mode names: map, look, walk (Build), habitat (Farm), loop.
  * `farm` and `build` are accepted as aliases and rewritten to habitat / walk.
  * Missing or unknown values leave the default start path alone.
+ *
+ * Direct `?mode=` links always use free maps (no password unlock). The
+ * explicit flag is `map=free`; a recognised `mode` implies it too.
  */
 
 export const MODES = ["map", "look", "walk", "habitat", "loop"] as const;
@@ -36,6 +39,13 @@ export function hasModeParam(search: string): boolean {
   return new URLSearchParams(search).has("mode");
 }
 
+/** True when the query asks for, or a demo mode implies, free maps. */
+export function wantsFreeMaps(search: string): boolean {
+  const q = new URLSearchParams(search);
+  if ((q.get("map") ?? "").trim().toLowerCase() === "free") return true;
+  return parseMode(q.get("mode")) != null;
+}
+
 /**
  * Write the canonical mode into the URL, leaving other query params and the
  * hash alone. Map is the default, so its param is dropped.
@@ -47,7 +57,10 @@ export function syncModeUrl(
 ): string {
   const url = new URL(href);
   if (mode === "map") url.searchParams.delete("mode");
-  else url.searchParams.set("mode", mode);
+  else {
+    url.searchParams.set("mode", mode);
+    url.searchParams.set("map", "free");
+  }
   const next = `${url.pathname}${url.search}${url.hash}`;
   const cur = new URL(href);
   const prev = `${cur.pathname}${cur.search}${cur.hash}`;

@@ -5,6 +5,7 @@ import {
   modeFromSearch,
   parseMode,
   syncModeUrl,
+  wantsFreeMaps,
 } from "./demo-url.ts";
 
 test("parseMode accepts real names and farm/build aliases, and rejects junk", () => {
@@ -49,9 +50,9 @@ test("syncModeUrl writes the canonical name and keeps other params", () => {
   );
   assert.equal(
     next,
-    "/aftermath/play/?procedural=1&mode=habitat#x",
+    "/aftermath/play/?procedural=1&mode=habitat&map=free#x",
   );
-  assert.deepEqual(h.calls, ["/aftermath/play/?procedural=1&mode=habitat#x"]);
+  assert.deepEqual(h.calls, ["/aftermath/play/?procedural=1&mode=habitat&map=free#x"]);
 });
 
 test("syncModeUrl drops mode on the default map screen and is a no-op when already right", () => {
@@ -65,10 +66,10 @@ test("syncModeUrl drops mode on the default map screen and is a no-op when alrea
   const h2 = fakeHistory();
   const same = syncModeUrl(
     "walk",
-    "https://ranmacar.github.io/aftermath/play/?mode=walk",
+    "https://ranmacar.github.io/aftermath/play/?mode=walk&map=free",
     h2,
   );
-  assert.equal(same, "/aftermath/play/?mode=walk");
+  assert.equal(same, "/aftermath/play/?mode=walk&map=free");
   assert.deepEqual(h2.calls, []);
 });
 
@@ -84,4 +85,14 @@ test("dropInvalidModeParam only strips unrecognised mode values", () => {
     "/aftermath/play/?mode=loop",
   );
   assert.deepEqual(h2.calls, []);
+});
+
+test("wantsFreeMaps is true for map=free or a recognised mode", () => {
+  assert.equal(wantsFreeMaps("?map=free"), true);
+  assert.equal(wantsFreeMaps("?mode=habitat"), true);
+  assert.equal(wantsFreeMaps("?mode=farm"), true);
+  assert.equal(wantsFreeMaps("?mode=walk&map=free"), true);
+  assert.equal(wantsFreeMaps("?procedural=1"), false);
+  assert.equal(wantsFreeMaps("?mode=nope"), false);
+  assert.equal(wantsFreeMaps(""), false);
 });

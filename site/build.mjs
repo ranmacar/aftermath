@@ -45,7 +45,7 @@ const nav = cur => `<a class="skip" href="#main">Skip to content</a><nav class="
 // Old demo links (/aftermath/?procedural=1, ?cad=, ?key=, #...) now land here: forward them to the demo,
 // keeping query and hash. The demo has no hash routes, so a hash alone stays on the landing (#themes etc.). See site/README.md.
 const redirect = `<script>(function(){var q=new URLSearchParams(location.search);
-var demo=["procedural","cad","key","asset","mode"].some(function(k){return q.has(k)});
+var demo=["procedural","cad","key","asset","mode","map"].some(function(k){return q.has(k)});
 if(demo)location.replace(${JSON.stringify(PLAY)}+location.search+location.hash);})();</script>`;
 const NOVELS = process.argv.includes('--novels'); // novels section is left out of the HTML entirely unless set
 const DESC = 'A slow browser game on the real map. Wake a buried seed pod, grow a tower, and tend one hex of land until it feeds people again.';
@@ -103,8 +103,8 @@ const hero = `<div class="hero-band"><section class="hero">
 const latest = versions.latest;
 write('index.html', page('Aftermath', `
 <section id="demo"><h2>The current demo</h2>
-<p>In the demo you can:</p><ul><li>dig out of a basement</li><li>follow a signal to a buried pod and find it on the map</li><li><a href="${PLAY}?mode=walk">build</a>: solar, dig, rise, and watch the tower go up</li><li><a href="${PLAY}?mode=habitat">farm</a> the ring of round beds around the tower</li></ul>
-<p>There is also a <a href="${PLAY}?mode=loop">Loop screen</a>: forage nearby hexes, wait out storms and help the pod build its tower. It's an early draft, and its numbers aren't the game's balance.</p>
+<p>In the demo you can:</p><ul><li>dig out of a basement</li><li>follow a signal to a buried pod and find it on the map</li><li><a href="${PLAY}?mode=walk&map=free">build</a>: solar, dig, rise, and watch the tower go up</li><li><a href="${PLAY}?mode=habitat&map=free">farm</a> the ring of round beds around the tower</li></ul>
+<p>There is also a <a href="${PLAY}?mode=loop&map=free">Loop screen</a>: forage nearby hexes, wait out storms and help the pod build its tower. It's an early draft, and its numbers aren't the game's balance.</p>
 <p>Runs in the browser on phones and desktops. It's a prototype: tell us what breaks.</p>
 <ul class="versions"><li><a href="${PLAY}"${latest ? ` title="main @ ${esc(latest.sha.slice(0,7))}"` : ''}>Latest build<span class="label">Prototype</span><small>${latest ? `updated ${human(latest.builtAt)}` : ''}</small></a></li>
 ${versions.versions.map(v=>`<li><a href="${vpath(v.path)}" title="${esc(v.ref)} @ ${esc((v.sha||'').slice(0,7))}">${esc(v.version)}<small>earlier build (procedural, no CAD models), ${human(v.builtAt)}</small></a></li>`).join('')}

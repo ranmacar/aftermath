@@ -8,7 +8,7 @@ In the game, every tower is responsible for its own circle of land, about 60 m o
 - Waste is handled on site, kept apart from stormwater.
 - Raised beds, swales and food forest fill the land around and between the circles.
 
-The water and waste work isn't in the demo yet. It's what the design is meant to do. You can already [walk the farm ring](/aftermath/play/?mode=habitat).
+The water and waste work isn't in the demo yet. It's what the design is meant to do. You can already [walk the farm ring](/aftermath/play/?mode=habitat&map=free).
 
 Bigger landscapes, like slopes, rivers and corridors, are shaped only by networks of towers working together, never by one tower taking more.
 

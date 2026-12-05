@@ -7,6 +7,8 @@
  * restrict the key by HTTP referrer in Google Cloud, and prefer "enter your own".
  */
 
+import { wantsFreeMaps } from "./demo-url";
+
 const STORAGE = "aftermath:tiles-api-key";
 const UNLOCK_FLAG = "aftermath:tiles-unlocked";
 
@@ -30,6 +32,14 @@ export const SEALED_TILES_KEY: EncryptedBlob | null = null;
 
 export function preferFreeMaps(): boolean {
   try {
+    if (typeof location !== "undefined" && wantsFreeMaps(location.search)) {
+      try {
+        sessionStorage.setItem("aftermath:tiles-free", "1");
+      } catch {
+        /* private mode / quota */
+      }
+      return true;
+    }
     return sessionStorage.getItem("aftermath:tiles-free") === "1";
   } catch {
     return false;
