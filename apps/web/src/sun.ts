@@ -121,3 +121,87 @@ export function formatClock(hours: number): string {
   const m = Math.floor((wrapped - h) * 60 + 1e-6) % 60;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
+
+/**
+ * Clouds. One layout feeds both the meshes in the sky and the daylight, so a
+ * cloud that crosses the sun is the same cloud that dims the light.
+ */
+export type CloudPuff = {
+  /** Plan angle around the cloud deck centre, before the deck turns. */
+  angle: number;
+  /** Plan radius from the deck centre, metres. */
+  radius: number;
+  /** Altitude of the puff centre above the deck origin, metres. */
+  height: number;
+  /** Plan radius of the whole puff (its blobs together), metres. */
+  size: number;
+  /** Blob count. Only the meshes care. */
+  blobs: number;
+};
+
+export const CLOUD_PUFFS: readonly CloudPuff[] = Array.from({ length: 14 }, (_, i) => ({
+  angle: (i / 14) * Math.PI * 2 + 0.35,
+  radius: 52 + ((i * 5) % 7) * 24,
+  height: 58 + (i % 4) * 16,
+  size: 20 + (i % 3) * 4,
+  blobs: 3 + (i % 2),
+}));
+
+/** Puff centre after the deck has turned by `deckYaw` radians (Babylon rotation.y). */
+export function puffCentre(
+  puff: CloudPuff,
+  deckYaw: number,
+): { x: number; y: number; z: number } {
+  // Babylon rotation.y = θ maps plan angle a to a − θ.
+  const a = puff.angle - deckYaw;
+  return { x: Math.cos(a) * puff.radius, y: puff.height, z: Math.sin(a) * puff.radius };
+}
+
+/**
+ * How much cloud sits on the line from `eye` to the sun, 0 (clear) to 1
+ * (fully covered). Each puff is a disc at its own altitude: the ray is carried
+ * up to that altitude and judged by how deep inside the disc it lands.
+ * Smooth in the eye, the sun and the deck turn, so light never pops.
+ */
+export function cloudCover(
+  eye: { x: number; y: number; z: number },
+  toSun: { east: number; north: number; up: number },
+  deckYaw: number,
+  puffs: readonly CloudPuff[] = CLOUD_PUFFS,
+): number {
+  if (toSun.up <= 0.02) return 0;
+  let clear = 1;
+  for (const puff of puffs) {
+    const c = puffCentre(puff, deckYaw);
+    const t = (c.y - eye.y) / toSun.up;
+    if (t <= 0) continue;
+    const px = eye.x + toSun.east * t;
+    const pz = eye.z + toSun.north * t;
+    const d = Math.hypot(px - c.x, pz - c.z);
+    const inside = 1 - smoothstep(puff.size * 0.45, puff.size * 1.05, d);
+    clear *= 1 - inside;
+  }
+  return 1 - clear;
+}
+
+export type CloudLight = {
+  /** Multiplier on direct sun intensity. */
+  sun: number;
+  /** Shadow darkness (0 black, 1 no shadow) for a given base darkness. */
+  shadowDarkness: number;
+  /** Multiplier on the hemispheric fill. */
+  hemi: number;
+};
+
+/**
+ * Light under cloud: the sun drops hard, its shadows wash out toward the fill,
+ * and the ambient dims a little. `cover` is 0..1 from `cloudCover`.
+ */
+export function cloudLight(cover: number, baseDarkness = 0.5): CloudLight {
+  const c = clamp(cover, 0, 1);
+  return {
+    sun: 1 - 0.72 * c,
+    shadowDarkness: baseDarkness + (0.92 - baseDarkness) * c,
+    hemi: 1 - 0.14 * c,
+  };
+}

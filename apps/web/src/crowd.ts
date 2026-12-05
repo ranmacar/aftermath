@@ -6,6 +6,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { TransformNode as BTransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { cadPart } from "./cad-assets";
+import { markAnimated } from "./animated";
 
 type Bab = {
   MeshBuilder: typeof import("@babylonjs/core/Meshes/meshBuilder").MeshBuilder;
@@ -464,6 +465,7 @@ export function spawnHabitatCrowd(
       h,
       PALETTE[i % PALETTE.length]!,
     );
+    markAnimated(p.root);
     p.path = paths[i]!;
     p.seg = Math.floor(Math.random() * Math.max(1, p.path.length - 1));
     p.t = Math.random();

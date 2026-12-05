@@ -9,7 +9,7 @@ import { CSG } from "@babylonjs/core/Meshes/csg";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
   cellCenterEnu,
   habitatClusterCells,
@@ -17,6 +17,7 @@ import {
 } from "./geo";
 import { POD, TOWER_SPEC } from "./placements";
 import { spawnHabitatCrowd } from "./crowd";
+import { markAnimated } from "./animated";
 import {
   cadAssetReady,
   cadPart,
@@ -628,6 +629,8 @@ function buildGantryStage(
   gradeY: number,
 ): void {
   const { MeshBuilder, TransformNode, StandardMaterial, Color3 } = bab;
+  // Every part of this stage grows, swings or appears during the build loop.
+  markAnimated(parent);
   const steel = new StandardMaterial("gantry-steel", scene);
   steel.diffuseColor = new Color3(0.82, 0.62, 0.12);
   steel.specularColor = new Color3(0.32, 0.26, 0.08);
@@ -3144,7 +3147,7 @@ function addLitCrown(
   for (let i = 0; i < mullions; i++) {
     const ang = (i / mullions) * Math.PI * 2;
     const bar = MeshBuilder.CreateBox(
-      `glass-crown-mullion-${i}`,
+      `crown-mullion-${i}`,
       { width: 0.055, height, depth: 0.07 },
       scene,
     );
@@ -3158,7 +3161,7 @@ function addLitCrown(
   // this tower's local space, then the ring hangs on the tower.
   const ring = Mesh.MergeMeshes(bars, true, false);
   if (ring) {
-    ring.name = "glass-crown-mullion";
+    ring.name = "crown-mullion";
     ring.parent = parent;
     ring.isPickable = false;
   }
@@ -3844,6 +3847,46 @@ function groundClearanceAt(
   return h + lift;
 }
 
+/**
+ * Fold the many small static props of one farm (bushes, trees, soil beds, crop
+ * pads, pivots) into one mesh per material, in the farm's own space. Hundreds of
+ * separate shadow casters and draw calls become a handful. Moving parts (arms,
+ * crowd) are not matched by `pattern` and stay separate.
+ */
+function mergeStaticProps(root: TransformNode, pattern: RegExp, label: string): void {
+  root.computeWorldMatrix(true);
+  const toRoot = Matrix.Invert(root.getWorldMatrix());
+  const groups = new Map<unknown, Mesh[]>();
+  for (const node of root.getChildMeshes(false)) {
+    const mesh = node as Mesh;
+    if (!pattern.test(mesh.name) || mesh.getTotalVertices() <= 0 || !mesh.material) continue;
+    const list = groups.get(mesh.material) ?? [];
+    list.push(mesh);
+    groups.set(mesh.material, list);
+  }
+  let n = 0;
+  for (const meshes of groups.values()) {
+    if (meshes.length < 2) continue;
+    const parts: VertexData[] = [];
+    let verts = 0;
+    for (const mesh of meshes) {
+      verts += mesh.getTotalVertices();
+      const data = VertexData.ExtractFromMesh(mesh, false, false);
+      data.transform(mesh.computeWorldMatrix(true).multiply(toRoot));
+      parts.push(data);
+    }
+    const first = parts[0]!;
+    const merged = new Mesh(`${label}-merged-${n++}`, root.getScene());
+    first.merge(parts.slice(1), verts > 60000, false, false, true).applyToMesh(merged);
+    merged.parent = root;
+    merged.material = meshes[0]!.material;
+    merged.isPickable = false;
+    for (const mesh of meshes) mesh.dispose(false, false);
+  }
+}
+
+const AGRO_STATIC = /agro-(bush2?|soil|crop|pivot|trunk|canopy)-\d+$/;
+
 function buildAgrokruh(
   scene: Scene,
   bab: Bab,
@@ -4052,6 +4095,7 @@ function buildAgrokruh(
 
     // Slow spin so arms read as working units (full detail only).
     if (detail === "full") {
+      markAnimated(boomRoot);
       const spin = (0.08 + rand() * 0.12) * (rand() < 0.5 ? 1 : -1);
       const observer = scene.onBeforeRenderObservable.add(() => {
         if (boomRoot.isDisposed()) {
@@ -4065,7 +4109,10 @@ function buildAgrokruh(
   }
 
   // Food-forest pockets at triangle centroids. Clear path/stair + cable radials.
-  if (detail === "lod") return;
+  if (detail === "lod") {
+    mergeStaticProps(farm, AGRO_STATIC, "agro-props");
+    return;
+  }
 
   const pivots = [{ x: 0, z: 0 }, ...beds.map((b) => ({ x: b.x, z: b.z }))];
   const treeSites = agroTreeSites(pivots).filter((p) => {
@@ -4239,6 +4286,8 @@ function buildAgrokruh(
       bush2.isPickable = false;
     }
   }
+
+  mergeStaticProps(farm, AGRO_STATIC, "agro-props");
 }
 
 /** Finished habitat: full tower + Agrokruh on focus hex and each of 6 neighbors. */

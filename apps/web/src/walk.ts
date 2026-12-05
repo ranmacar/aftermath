@@ -1,6 +1,16 @@
 import { currentQuest, type Settlement } from "@aftermath/sim";
 import { cellOrigin, habitatClusterCells, hexRingEnuRelative } from "./geo";
-import { DAY_SECONDS, formatClock, lightLook, sunVector, wrapHours } from "./sun";
+import {
+  CLOUD_PUFFS,
+  DAY_SECONDS,
+  cloudCover,
+  cloudLight,
+  formatClock,
+  lightLook,
+  sunVector,
+  wrapHours,
+} from "./sun";
+import { isUnderAnimated } from "./animated";
 import { INTERACT, POD } from "./placements";
 import { applyQuest, awaken } from "./settlement-store";
 import { loadTerrainPatch, samplePatch } from "./terrain";
@@ -189,30 +199,34 @@ function capPixelRatio(eng: { setHardwareScalingLevel: (level: number) => void }
   if (dpr > cap) eng.setHardwareScalingLevel(1 / cap);
 }
 
-/** Static meshes keep a frozen world matrix and a sphere cull. Gantry and the crowd still move. */
+/**
+ * Static meshes keep a frozen world matrix and a sphere cull. Anything under a
+ * node marked `animated` (gantry stage, spinning arms, the crowd, see
+ * animated.ts), or driven by Babylon animations, billboards or skeletons,
+ * stays live so it keeps moving and culling correctly.
+ */
 function sealStatic(root: {
-  name?: string;
   getChildMeshes?: (directDescendantsOnly?: boolean) => Mesh[];
-}): void {
+}): number {
   const meshes = root.getChildMeshes?.(false) ?? [];
+  let sealed = 0;
   for (const mesh of meshes) {
-    let node: { name?: string; parent?: unknown } | null = mesh;
-    let skip = false;
-    while (node) {
-      if (node.name && /gantry|crowd/i.test(node.name)) {
-        skip = true;
-        break;
-      }
-      node = (node.parent as typeof node) ?? null;
-    }
-    if (skip || mesh.isDisposed()) continue;
+    if (mesh.isDisposed() || mesh.isWorldMatrixFrozen) continue;
+    if (isUnderAnimated(mesh)) continue;
+    if (mesh.billboardMode !== 0 || mesh.skeleton || mesh.animations.length > 0) continue;
     mesh.freezeWorldMatrix();
     mesh.refreshBoundingInfo(true);
     mesh.doNotSyncBoundingInfo = true;
     // AbstractMesh.CULLINGSTRATEGY_BOUNDINGSPHERE_ONLY
     mesh.cullingStrategy = 1;
+    sealed += 1;
   }
+  return sealed;
 }
+
+/** `?debug` on the page URL exposes the scene on `window.__walk` and logs shadow stats. */
+const DEBUG_WALK =
+  typeof location !== "undefined" && new URLSearchParams(location.search).has("debug");
 
 export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; onFarm?: (cell: string) => void } = {}): WalkHandle {
   const overlayNode = document.getElementById("walk");
@@ -410,6 +424,7 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       HemisphericLight,
       DirectionalLight,
       ShadowGenerator,
+      CascadedShadowGenerator,
       PointLight,
       Vector3,
       Color3,
@@ -449,29 +464,13 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
     const interior = new PointLight("pod-light", new Vector3(0, 2.4, 0), scene);
     interior.intensity = 0.55;
     interior.diffuse = new Color3(1, 0.92, 0.75);
-    // Sun moves with the clock. The shadow box follows the camera so the map
-    // stays sharp around whoever you're standing next to.
+    // Sun moves with the clock. Its shadow cascades are fitted to the camera
+    // view once the camera exists, further down.
     const sun = new DirectionalLight("sun", new Vector3(0.45, -1, 0.2), scene);
     sun.position = new Vector3(-40, 80, -20);
     sun.intensity = 1.05;
-    sun.autoUpdateExtends = false;
-    sun.autoCalcShadowZBounds = false;
     const coarse =
       typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-    const shadowRadius = layout === "habitat" ? 48 : 52;
-    sun.orthoLeft = -shadowRadius;
-    sun.orthoRight = shadowRadius;
-    sun.orthoTop = shadowRadius;
-    sun.orthoBottom = -shadowRadius;
-    const shadows = new ShadowGenerator(coarse ? 1024 : 2048, sun);
-    // One shadow pass. A blurred map is a second full pass over the towers.
-    shadows.usePercentageCloserFiltering = true;
-    shadows.filteringQuality = coarse
-      ? ShadowGenerator.QUALITY_LOW
-      : ShadowGenerator.QUALITY_MEDIUM;
-    shadows.setDarkness(0.5);
-    shadows.bias = 0.0018;
-    shadows.normalBias = 0.03;
     const sunMat = new StandardMaterial("sun-disc", scene);
     sunMat.disableLighting = true;
     sunMat.emissiveColor = new Color3(1, 0.97, 0.9);
@@ -503,16 +502,18 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
     cloudMat.specularColor = new Color3(0.02, 0.02, 0.02);
     cloudMat.emissiveColor = new Color3(0.06, 0.06, 0.07);
     cloudMat.backFaceCulling = false;
+    // The layout is shared with sun.ts so the clouds you see are the ones that dim the sun.
     const clouds = new TransformNode("sky-clouds", scene);
-    for (let i = 0; i < 9; i++) {
+    CLOUD_PUFFS.forEach((spec, i) => {
       const puff = new TransformNode(`cloud-${i}`, scene);
       puff.parent = clouds;
-      const ang = (i / 9) * Math.PI * 2 + 0.35;
-      const rad = 48 + (i % 3) * 32;
-      puff.position.set(Math.cos(ang) * rad, 58 + (i % 4) * 16, Math.sin(ang) * rad);
-      puff.rotation.y = ang * 1.7;
-      const blobs = 3 + (i % 2);
-      for (let k = 0; k < blobs; k++) {
+      puff.position.set(
+        Math.cos(spec.angle) * spec.radius,
+        spec.height,
+        Math.sin(spec.angle) * spec.radius,
+      );
+      puff.rotation.y = spec.angle * 1.7;
+      for (let k = 0; k < spec.blobs; k++) {
         const blob = MeshBuilder.CreateSphere(
           `cloud-${i}-${k}`,
           { diameter: 16 + (k % 3) * 7, segments: 8 },
@@ -524,7 +525,7 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
         blob.material = cloudMat;
         blob.isPickable = false;
       }
-    }
+    });
 
     scene.fogMode = SceneClass.FOGMODE_EXP2;
     scene.fogDensity = 0.0042;
@@ -812,14 +813,21 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       }
     }
 
-    // Solid models cast, including trees and the neighbour hexes. Glass, the
-    // crowd, labels, grids and the sky do not. Hidden meshes are skipped by
-    // the shadow pass itself, so gantry parts cast once they appear.
+    // Every solid, opaque mesh casts, trees and the neighbour hexes included.
+    // Glass, labels, line grids, outlines, the markers and the sky do not. People
+    // cast with their body parts only; hands and feet are too small to read.
+    // Hidden meshes are skipped by the shadow pass itself, so gantry parts cast
+    // once they appear.
     const crownLights: InstanceType<typeof PointLight>[] = [];
-    const castsShadow = (name: string) =>
-      !/lbl-|crowd|glass|stream|marker|hex-|grid|cloud|sky-sun/.test(name.toLowerCase());
-    const receivesShadow = (name: string) =>
-      !/lbl-|glass|marker|hex-/.test(name.toLowerCase());
+    const castsShadow = (mesh: Mesh): boolean => {
+      const name = mesh.name.toLowerCase();
+      if (/lbl-|stream|marker|hex-|grid|cloud|sky-sun|^ground$/.test(name)) return false;
+      if (/crowd/.test(name)) return /torso|hip|head/.test(name);
+      // Transparent panes do not cast.
+      if (mesh.material && mesh.material.alpha < 1) return false;
+      return !/glass/.test(name);
+    };
+    const receivesShadow = (name: string) => !/lbl-|glass|marker|hex-/.test(name.toLowerCase());
     const bindShadows = (): void => {
       const root = activeWalk?.strip;
       if (!root) return;
@@ -833,7 +841,7 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
         for (const mesh of meshes) {
           if (mesh.isDisposed() || !mesh.isEnabled() || mesh.getTotalVertices() <= 0) continue;
           if (receivesShadow(mesh.name)) mesh.receiveShadows = true;
-          if (!castsShadow(mesh.name)) continue;
+          if (!castsShadow(mesh)) continue;
           shadows.addShadowCaster(mesh, false);
           casterCount += 1;
         }
@@ -854,9 +862,8 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       for (const node of scene.lights) {
         if (node instanceof PointLight && node.name === "crown-light") crownLights.push(node);
       }
-      sealStatic(root);
-      if (liveTower) sealStatic(liveTower);
-      console.info(`[day] shadow casters ${casterCount}`);
+      const sealed = sealStatic(root) + (liveTower ? sealStatic(liveTower) : 0);
+      if (DEBUG_WALK) console.info(`[day] shadow casters ${casterCount}, sealed ${sealed}`);
     };
 
     // Human 1:1: adult eye ~1.65 m. Spawn outside the 15 m roof so 12 m ID reads.
@@ -883,31 +890,85 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
     let lastFps = 0;
     let fpsAcc = 0;
     let flying = false;
+    // Shadows. Cascades follow the camera view, so a tower 100 m off still casts
+    // while the ground at your feet stays sharp. A single map boxed around the
+    // camera left everything past ~50 m without shadows. WebGL1 falls back to one map.
+    camera.maxZ = 700;
+    const useCsm = eng.webGLVersion > 1 && CascadedShadowGenerator.IsSupported;
+    const shadowSize = coarse ? 1024 : 2048;
+    const shadows = useCsm
+      ? new CascadedShadowGenerator(shadowSize, sun)
+      : new ShadowGenerator(shadowSize, sun);
+    if (shadows instanceof CascadedShadowGenerator) {
+      shadows.numCascades = 2;
+      shadows.shadowMaxZ = 200;
+      // Mostly uniform splits: the first cascade must not shrink to the last metre.
+      shadows.lambda = 0.3;
+      shadows.stabilizeCascades = true;
+      shadows.depthClamp = true;
+      shadows.autoCalcDepthBounds = false;
+      shadows.cascadeBlendPercentage = 0.08;
+      shadows.bias = 0.0006;
+      shadows.normalBias = 0.02;
+    } else {
+      shadows.bias = 0.0018;
+      shadows.normalBias = 0.03;
+    }
+    shadows.usePercentageCloserFiltering = true;
+    shadows.filteringQuality = coarse
+      ? ShadowGenerator.QUALITY_LOW
+      : ShadowGenerator.QUALITY_MEDIUM;
+    const SHADOW_DARKNESS = 0.5;
+    let shadowDarkness = SHADOW_DARKNESS;
+    shadows.setDarkness(shadowDarkness);
+    let coverSmooth = -1;
+
     const applyLook = (): void => {
       const look = lightLook(lat, clockHours);
+      const sv = sunVector(lat, clockHours);
+      // Cloud cover on the line from the camera to the sun, eased so light never snaps.
+      const rawCover = cloudCover(
+        { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+        sv,
+        clouds.rotation.y,
+      );
+      const dtMs = scene.getEngine().getDeltaTime();
+      coverSmooth =
+        coverSmooth < 0 ? rawCover : coverSmooth + (rawCover - coverSmooth) * Math.min(1, dtMs / 350);
+      const cover = coverSmooth * look.day;
+      const cloudy = cloudLight(cover, SHADOW_DARKNESS);
       sun.direction.set(look.x, look.y, look.z);
       sun.diffuse.set(look.sun.r, look.sun.g, look.sun.b);
       sun.specular.set(look.sun.r, look.sun.g, look.sun.b);
-      sun.intensity = look.sun.intensity;
+      sun.intensity = look.sun.intensity * cloudy.sun;
       sun.shadowEnabled = look.shadows;
-      scene.clearColor.set(look.sky.r, look.sky.g, look.sky.b, 1);
-      scene.fogColor.set(look.sky.r, look.sky.g, look.sky.b);
+      if (Math.abs(cloudy.shadowDarkness - shadowDarkness) > 0.003) {
+        shadowDarkness = cloudy.shadowDarkness;
+        shadows.setDarkness(shadowDarkness);
+      }
+      // Under cloud the sky greys toward its own mean.
+      const grey = (look.sky.r + look.sky.g + look.sky.b) / 3;
+      const mix = 0.3 * cover;
+      const skyR = look.sky.r + (grey - look.sky.r) * mix;
+      const skyG = look.sky.g + (grey - look.sky.g) * mix;
+      const skyB = look.sky.b + (grey - look.sky.b) * mix;
+      scene.clearColor.set(skyR, skyG, skyB, 1);
+      scene.fogColor.set(skyR, skyG, skyB);
       scene.fogDensity = look.fogDensity;
-      light.intensity = look.hemi;
+      light.intensity = look.hemi * cloudy.hemi;
       light.diffuse.set(0.72 + 0.22 * look.day, 0.78 + 0.16 * look.day, 0.9);
       light.groundColor.set(0.2 + 0.04 * look.day, 0.16, 0.11);
       light.direction.set(-look.x, Math.max(0.4, -look.y), -look.z);
       const livedIn = layout === "habitat" || (settlement?.power ?? 0) > 0;
       interior.intensity = (livedIn ? 0.4 : 0.18) + look.night * (livedIn ? 1.2 : 0.4);
       // The top-floor lamp matches the sun, then goes off at night. Glass stays clear.
-      const outside = look.day;
+      const outside = look.day * (1 - 0.35 * cover);
       for (const lamp of crownLights) {
         lamp.diffuse.set(look.sun.r, look.sun.g, look.sun.b);
         lamp.specular.set(look.sun.r * 0.25, look.sun.g * 0.25, look.sun.b * 0.25);
         lamp.intensity = 0.7 * outside;
         lamp.setEnabled(outside > 0.04);
       }
-      const sv = sunVector(lat, clockHours);
       const far = 420;
       const above = sv.up > 0.012;
       sunDisc.position.set(
@@ -924,17 +985,17 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       sunHalo.isVisible = above;
       sunMat.emissiveColor.set(look.sun.r, look.sun.g * 0.98, look.sun.b * 0.92);
       haloMat.emissiveColor.set(1, 0.62 + 0.28 * (1 - look.warmth), 0.28);
-      haloMat.alpha = above ? 0.12 + 0.28 * look.warmth : 0;
-      clouds.rotation.y += scene.getEngine().getDeltaTime() * 0.000004;
-      const dist = 110;
-      const focusY = camera.position.y - 5;
-      sun.position.set(
-        camera.position.x - look.x * dist,
-        focusY - look.y * dist,
-        camera.position.z - look.z * dist,
-      );
-      sun.shadowMinZ = Math.max(1, dist - shadowRadius - 16);
-      sun.shadowMaxZ = dist + shadowRadius + 48;
+      haloMat.alpha = above ? (0.12 + 0.28 * look.warmth) * (1 - 0.8 * cover) : 0;
+      clouds.rotation.y += dtMs * 0.00001;
+      if (!useCsm) {
+        // One boxed map: keep it on the camera, light placed up-sun of it.
+        const dist = 110;
+        sun.position.set(
+          camera.position.x - look.x * dist,
+          camera.position.y - 5 - look.y * dist,
+          camera.position.z - look.z * dist,
+        );
+      }
     };
     applyLook();
 
@@ -977,6 +1038,23 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       bindShadows,
     };
     bindShadows();
+    if (DEBUG_WALK) {
+      (window as unknown as { __walk?: unknown }).__walk = {
+        scene,
+        shadows,
+        sun,
+        camera,
+        setClock: (h: number, pause = true) => {
+          clockHours = wrapHours(h);
+          clockPaused = pause;
+        },
+        clock: () => clockHours,
+        rebind: bindShadows,
+        fly: () => {
+          flying = true;
+        },
+      };
+    }
     writeCam(cell, layout, camera);
     syncHud();
 

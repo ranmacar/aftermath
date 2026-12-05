@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatClock, lightLook, sunVector, wrapHours } from "./sun.ts";
+import {
+  CLOUD_PUFFS,
+  cloudCover,
+  cloudLight,
+  formatClock,
+  lightLook,
+  puffCentre,
+  sunVector,
+  wrapHours,
+} from "./sun.ts";
 
 const len = (v: { east: number; north: number; up: number }) =>
   Math.hypot(v.east, v.north, v.up);
@@ -57,4 +66,64 @@ test("clock wraps and formats", () => {
   assert.equal(wrapHours(25.5), 1.5);
   assert.equal(formatClock(8.5), "08:30");
   assert.equal(formatClock(23.999), "23:59");
+});
+
+test("cloud cover is 0 in a clear sky, 1 straight through a puff, and smooth between", () => {
+  const puff = { angle: 0, radius: 60, height: 80, size: 20, blobs: 3 };
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const c = puffCentre(puff, 0);
+  // Aim the sun ray at the puff centre.
+  const dx = c.x - eye.x;
+  const dy = c.y - eye.y;
+  const dz = c.z - eye.z;
+  const len = Math.hypot(dx, dy, dz);
+  const through = { east: dx / len, north: dz / len, up: dy / len };
+  assert.ok(cloudCover(eye, through, 0, [puff]) > 0.99);
+  // Same sun, no clouds.
+  assert.equal(cloudCover(eye, through, 0, []), 0);
+  // Turn the deck so the puff leaves the ray: clear again.
+  assert.ok(cloudCover(eye, through, Math.PI, [puff]) < 0.01);
+  // Sweeping the deck never jumps: small turn, small change.
+  let prev = cloudCover(eye, through, -0.6, [puff]);
+  for (let yaw = -0.59; yaw <= 0.6; yaw += 0.01) {
+    const now = cloudCover(eye, through, yaw, [puff]);
+    assert.ok(Math.abs(now - prev) < 0.15, `jump at ${yaw}`);
+    prev = now;
+  }
+  // Night: nothing to dim.
+  assert.equal(cloudCover(eye, { east: 0, north: 1, up: -0.5 }, 0, [puff]), 0);
+});
+
+test("the shipped cloud layout covers the sun at some deck turn and not at others", () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const noon = sunVector(52, 13, 12);
+  let max = 0;
+  let min = 1;
+  for (let yaw = 0; yaw < Math.PI * 2; yaw += 0.02) {
+    const c = cloudCover(eye, noon, yaw, CLOUD_PUFFS);
+    max = Math.max(max, c);
+    min = Math.min(min, c);
+  }
+  assert.ok(max > 0.9, `never covered (max ${max})`);
+  assert.ok(min < 0.05, `never clear (min ${min})`);
+});
+
+test("cloud light dims the sun, washes shadows out and dips the fill, all smoothly", () => {
+  const clear = cloudLight(0);
+  assert.equal(clear.sun, 1);
+  assert.equal(clear.hemi, 1);
+  assert.equal(clear.shadowDarkness, 0.5);
+  const over = cloudLight(1);
+  assert.ok(over.sun < 0.35);
+  assert.ok(over.shadowDarkness > 0.85 && over.shadowDarkness <= 1);
+  assert.ok(over.hemi < 1 && over.hemi > 0.8);
+  let prev = cloudLight(0);
+  for (let c = 0.05; c <= 1.0001; c += 0.05) {
+    const now = cloudLight(c);
+    assert.ok(now.sun <= prev.sun && now.hemi <= prev.hemi && now.shadowDarkness >= prev.shadowDarkness);
+    prev = now;
+  }
+  // Out-of-range cover is clamped.
+  assert.equal(cloudLight(7).sun, cloudLight(1).sun);
+  assert.equal(cloudLight(-3).sun, 1);
 });
