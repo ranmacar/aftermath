@@ -2,10 +2,10 @@
   "latest": {
     "version": "latest",
     "ref": "main",
-    "sha": "d002cc7df76b75121dbeace087eb3e8daf63ff85",
+    "sha": "97b1d8fb9450d1fbf847eb68c7967eaef5a2f639",
     "packageVersion": "1.0.0-dev.0",
     "path": "/aftermath/play/",
-    "builtAt": "2026-11-05T14:05:18.585Z"
+    "builtAt": "2026-12-05T18:46:13.472Z"
   },
   "versions": [
     {

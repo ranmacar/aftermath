@@ -7,18 +7,19 @@
 <meta property="og:url" content="https://ranmacar.github.io/aftermath/"><meta property="og:image" content="https://ranmacar.github.io/aftermath/art/hero.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2l12 7v14l-12 7-12-7V9z' fill='%2318201B'/%3E%3Crect x='14' y='9' width='4' height='14' fill='%23E9A94B'/%3E%3C/svg%3E"><link rel="stylesheet" href="/aftermath/style.css"><script>(function(){var q=new URLSearchParams(location.search);
-var demo=["procedural","cad","key","asset"].some(function(k){return q.has(k)});
+var demo=["procedural","cad","key","asset","mode"].some(function(k){return q.has(k)});
 if(demo)location.replace("/aftermath/play/"+location.search+location.hash);})();</script></head><body><a class="skip" href="#main">Skip to content</a><nav class="nav"><a class="brand" href="/aftermath/">Aftermath</a><div class="links">
 <a href="/aftermath/#themes">Themes</a><a href="/aftermath/progress/">Progress</a>
 <a class="play" href="/aftermath/play/">Play the demo</a></div></nav><div class="hero-band"><section class="hero">
 <div class="hero-text"><h1>The grid is gone. Bring one real place back to life.</h1>
 <p class="tagline">A slow browser game on the real map. Wake a buried seed pod, grow a tower, and tend one hex of land until it feeds people again.</p>
-<p class="cta"><a class="btn" href="/aftermath/play/">Play the demo</a> <a class="secondary" href="https://github.com/ranmacar/aftermath">Follow on GitHub</a> <span class="note">Free, in your browser, no install. Early and rough: dig out, forage, wait out storms and help the pod build its tower.</span></p>
+<p class="cta"><a class="btn" href="/aftermath/play/">Play the demo</a> <a class="secondary" href="https://github.com/ranmacar/aftermath">Follow on GitHub</a> <span class="note">Free, in your browser, no install. Early and rough: dig out, build, farm. Forage and storms are on the Loop screen, still a draft.</span></p>
 <p class="lead">Aftermath is a game set after a solar storm has taken out the grid. You wake a buried seed pod, it grows a tower, and you turn the land around it into a living farm, then connect with other towers. It's played on the real map, one real hex (about 1.5 ha) at a time, so the question it keeps asking is concrete: <em>what would this place look like if people lived here well?</em></p></div><figure class="art" data-art-slot="hero"><picture><source type="image/webp" srcset="/aftermath/art/hero.webp"><img src="/aftermath/art/hero.png" alt="Dawn over one hex of living land: a tower with a solar crown and lit windows in a ring of round crop beds and food forest, a dead city faint on the horizon." width="1600" height="900" fetchpriority="high"></picture></figure></section></div><main id="main">
 <section id="demo"><h2>The current demo</h2>
-<p>In the demo you can:</p><ul><li>dig out of a basement</li><li>follow a signal to a buried pod and find it on the map</li><li>build: solar, dig, rise, and watch the tower go up</li><li>farm the ring of round beds around the tower</li><li>forage nearby hexes and get home before a storm hits</li></ul>
+<p>In the demo you can:</p><ul><li>dig out of a basement</li><li>follow a signal to a buried pod and find it on the map</li><li><a href="/aftermath/play/?mode=walk">build</a>: solar, dig, rise, and watch the tower go up</li><li><a href="/aftermath/play/?mode=habitat">farm</a> the ring of round beds around the tower</li></ul>
+<p>There is also a <a href="/aftermath/play/?mode=loop">Loop screen</a>: forage nearby hexes, wait out storms and help the pod build its tower. It's an early draft, and its numbers aren't the game's balance.</p>
 <p>Runs in the browser on phones and desktops. It's a prototype: tell us what breaks.</p>
-<ul class="versions"><li><a href="/aftermath/play/" title="main @ d002cc7">Latest build<span class="label">Prototype</span><small>updated 5 Nov 2026</small></a></li>
+<ul class="versions"><li><a href="/aftermath/play/" title="main @ 97b1d8f">Latest build<span class="label">Prototype</span><small>updated 5 Dec 2026</small></a></li>
 <li><a href="/aftermath/v0.1.0/" title="v0.1.0 @ c465261">v0.1.0<small>earlier build (procedural, no CAD models), 30 Sep 2026</small></a></li>
 <li><a href="/aftermath/versions.html">All versions</a></li></ul></section>
 <section id="themes"><h2>What it's about</h2><p>Six ideas under the mechanics. Each has a short page.</p><ul class="cards">
@@ -32,7 +33,7 @@ if(demo)location.replace("/aftermath/play/"+location.search+location.hash);})();
 <li>Not a building guide. Planning rules in most of Europe wouldn't allow a tower like this today; the game is partly an argument that they should.</li></ul>
 <p class="is">What it is: a slow game about tending one place until it comes back. Start with one hex.</p><p class="next"><a class="btn" href="/aftermath/play/">Play the demo</a></p></section>
 <section id="roadmap"><h2>Roadmap</h2><p>No dates, because we'd miss them. In order:</p><ol>
-<li><strong>Now: the demo.</strong> Dig out, forage, wait out storms and help the pod build its tower. Playable, still rough.</li>
+<li><strong>Now: the demo.</strong> Dig out of the basement, find the pod, build (solar, dig, rise) and farm the ring. Playable, still rough. Forage and storms are in an early draft of the Loop screen.</li>
 <li><strong>Next: your home hex.</strong> Find other survivors, move into the tower, plant the ring, get the radio working.</li>
 <li><strong>Then: neighbours.</strong> Contact reveals other pods; you can seed a second tower next door that runs on the first one's power.</li>
 <li><strong>Later: airships.</strong> Trade between groups, multiplayer.</li></ol>
@@ -40,10 +41,12 @@ if(demo)location.replace("/aftermath/play/"+location.search+location.hash);})();
 <p><a class="more" href="/aftermath/progress/">What's been built so far →</a></p></section>
 <section id="about"><h2>What we're trying to do</h2><ol>
 <li><strong>Make a good game first.</strong> If it isn't fun to tend a place and watch it come back, nothing else here matters.</li>
-<li><strong>Show a different way to live on land.</strong> One midrise tower per farm, at most about 5% of the land sealed, the rest crop rings and food forest. The game lets people feel that before they argue with it.</li>
+<li><strong>Show a different way to live on land.</strong> One midrise tower per farm, aiming to keep under 5% of the land sealed, the rest crop rings and food forest. The game lets people feel that before they argue with it.</li>
 <li><strong>Stay close to reality.</strong> Towers, caissons, the Agrokruh ring (a ring-shaped farm layout), water handling: each has a real-world counterpart or an open design behind it. Where the game cheats (a pod that digs and builds itself), we say so.</li>
 <li><strong>Feed the open designs.</strong> What gets modelled for the game (Onshape CAD) should be useful to people who want to build the real thing, starting small with a planter ring.</li>
 </ol>
+<p>Permission by performance: a design earns the right to be built by showing it performs (sealing, water, food, energy), not through paperwork. It's a proposal, not current law.</p>
+<p>Who it's for: people who want a slow game about tending a place, and people who work with land, water or buildings and can tell us what we've got wrong.</p>
 </section>
 
 <section id="licences"><h2>Open by default. Take it, build it, fix it.</h2>
