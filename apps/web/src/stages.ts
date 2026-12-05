@@ -441,6 +441,8 @@ function buildPitchedWallInfill(
   yBottomFlat: number,
   columnTopY: number,
   name = "roof-infill",
+  /** Stop the ribbon here where the roof is higher (a sill under the atrium glass). */
+  yTopCap = Infinity,
 ): void {
   const { MeshBuilder, Vector3 } = bab;
   if (!Vector3) return;
@@ -460,7 +462,10 @@ function buildPitchedWallInfill(
     const c = Math.cos(a);
     const s = Math.sin(a);
     // MUST sample at `ro` — outer path is further out and pierces first on ±Z
-    const yTop = pitchedRoofUndersideY(c * ro, s * ro, columnTopY) - ROOF_CLEAR;
+    const yTop = Math.min(
+      yTopCap,
+      pitchedRoofUndersideY(c * ro, s * ro, columnTopY) - ROOF_CLEAR,
+    );
     // Low side: if roof cuts below facade band, start ribbon at roof (skip / zero-height)
     const yBot = Math.min(yBottomFlat, yTop - 0.05);
     if (yTop - yBot < 0.06) continue;
@@ -2324,9 +2329,6 @@ type FloorInteriorOpts = {
   ceilingAt?: (x: number, z: number) => number;
   /** Outer shell top Y (absolute). Defaults to y0 + facadeTop. Mid floors: next slab underside. */
   shellTopY?: number;
-  /** Top storey is the glass lantern. Skip the punched plaster shell, its
-   * windows and doors, and the balcony rail that would cross the glass. */
-  glassCrown?: boolean;
 };
 
 /**
@@ -2525,7 +2527,7 @@ function buildFloorInterior(
       corridorOpenings.push(unitCut);
     }
 
-    if (!opts.glassCrown) {
+    {
       const nWin = isLiving || isBedroom ? 3 : 2;
       const slots = equalFacadeMids(room.a0, room.a1, nWin + 1);
       const preferDoor = isLiving ? mainAng : (room.a0 + room.a1) / 2;
@@ -2629,8 +2631,8 @@ function buildFloorInterior(
     undefined,
   );
 
-  // Outer Ø15 facade. The top storey is the glass lantern instead.
-  if (!opts.glassCrown) {
+  // Outer Ø15 facade.
+  {
     buildPunchedCylinderWall(
       scene,
       bab,
@@ -2647,8 +2649,7 @@ function buildFloorInterior(
   }
 
   // Gate newels + balcony rail on OD — newels on every floor (incl. 0); full loop above grade.
-  // The glass crown has no rail across the lantern; the slab ring is the brim.
-  if (!opts.glassCrown) {
+  {
     const g = gateHalfAng();
     const aL = mainAng - STAIR_HAND * g; // arrival
     const aR = mainAng + STAIR_HAND * g; // departure
@@ -3070,7 +3071,7 @@ function buildFlight(
 
 }
 
-/** Clear glass for the top storey. The brightness is a lamp inside, not the pane. */
+/** Clear glass for the atrium. The brightness comes from the glow shell and a lamp, not the pane. */
 const crownGlassFor = new WeakMap<object, InstanceType<Bab["StandardMaterial"]>>();
 
 function crownGlass(
@@ -3088,93 +3089,223 @@ function crownGlass(
   return glass;
 }
 
-/** Drop the punched plaster, frames and small panes on a CAD crown. The lantern replaces them. */
-function hidePunchedCrown(node: TransformNode): void {
-  for (const mesh of node.getChildMeshes(false)) {
-    const n = mesh.name;
-    if (n.endsWith("-facade") || n.endsWith("-windowFrame") || n.endsWith("-glass")) {
-      mesh.setEnabled(false);
-    }
-  }
+/**
+ * Warm interior seen through the atrium glass. Unlit; walk.ts raises its alpha
+ * toward dusk and night (material name "st-atrium-glow").
+ */
+const atriumGlowFor = new WeakMap<object, InstanceType<Bab["StandardMaterial"]>>();
+
+function atriumGlow(
+  bab: Bab,
+  m: ReturnType<typeof mats>,
+): InstanceType<Bab["StandardMaterial"]> {
+  const hit = atriumGlowFor.get(m);
+  if (hit) return hit;
+  const { Color3, StandardMaterial } = bab;
+  const glow = new StandardMaterial("st-atrium-glow", m.glass.getScene());
+  glow.disableLighting = true;
+  glow.emissiveColor = new Color3(1, 0.72, 0.38);
+  glow.diffuseColor = new Color3(0, 0, 0);
+  glow.specularColor = new Color3(0, 0, 0);
+  glow.backFaceCulling = false;
+  glow.alpha = 0;
+  atriumGlowFor.set(m, glow);
+  return glow;
 }
 
+/** Roof-hugging eave under the pitched roof, between glass top and roof. */
+const ATRIUM_EAVE = 0.16;
+const ATRIUM_MULLIONS = 48;
+const ATRIUM_TRANSOM_STEP = 3.1;
+
 /**
- * Top storey: mostly glass, so the room shows through. The lamp inside
- * follows the daylight outside and is switched off at night.
- * `interiorLamp` is only the tower you are in. Reference stages stay glass
- * without another point light, so every surface can stay on four lights.
+ * Atrium: the space above the last normal floor, under the pitched solar roof.
+ * Mostly glass. The wall follows the roof (tall on the +Z high side, down to
+ * nothing on the low side), with slim mullions, transoms, an eave under the
+ * roof and a floor slab. The roof itself is not touched.
+ *
+ *  - "full": plaster sill from the facade top to the slab, floor slab, glass,
+ *    glow shell, mullions, lift head, and the lamp for the tower you are in.
+ *  - "cap": CAD stacks without a crown start the glass where their own facade ends.
+ *  - "lod": neighbours get glass and eave only.
+ * `interiorLamp` is only the tower you are in; other towers keep four lights.
  */
-function addLitCrown(
+function addAtrium(
   scene: Scene,
   bab: Bab,
   parent: TransformNode,
   m: ReturnType<typeof mats>,
   floors: number,
   interiorLamp: boolean,
+  mode: "full" | "cap" | "lod" = "full",
 ): void {
-  if (floors < 1) return;
   const { MeshBuilder, Color3 } = bab;
-  const glass = crownGlass(bab, m);
-  // Same band the punched facade used to occupy, sitting on the balcony slab.
-  const facadeH = Math.min(FH - 0.4, 3.1) * 0.92;
+  if (floors < 1 || !bab.Vector3) return;
+  const columnTop = EXCAVATE_COLUMN_TOP + floors * FH;
+  const roomH = Math.min(FH - 0.4, 3.1);
   const baseY = (floors - 1) * FH + SLAB_H;
-  const height = facadeH - 0.06;
-  const centerY = baseY + height / 2;
-  const diameter = FACADE_R * 2 + 0.08;
-  const lantern = MeshBuilder.CreateCylinder(
-    "glass-crown-lantern",
-    { height, diameter, tessellation: 32, cap: Mesh.NO_CAP },
-    scene,
-  );
-  lantern.parent = parent;
-  lantern.position.y = centerY;
-  lantern.material = glass;
-  lantern.isPickable = false;
+  const facadeBandTop = baseY + roomH * 0.92;
+  const floorTop = mode === "full" ? baseY + roomH : floors * FH;
+  const roofUnder = (a: number, r: number): number =>
+    pitchedRoofUndersideY(Math.cos(a) * r, Math.sin(a) * r, columnTop) - ROOF_CLEAR;
+  const glass = crownGlass(bab, m);
+  const V = bab.Vector3;
+  const tess = mode === "lod" ? 48 : 96;
+  const gr = FACADE_R;
 
-  const head = MeshBuilder.CreateCylinder(
-    "crown-head",
-    { height: 0.07, diameter: diameter + 0.1, tessellation: 32, cap: Mesh.NO_CAP },
-    scene,
-  );
-  head.parent = parent;
-  head.position.y = baseY + height + 0.04;
-  head.material = m.facade;
-  head.isPickable = false;
-
-  const mullions = 24;
-  const mullionR = diameter / 2 + 0.03;
-  const bars: Mesh[] = [];
-  for (let i = 0; i < mullions; i++) {
-    const ang = (i / mullions) * Math.PI * 2;
-    const bar = MeshBuilder.CreateBox(
-      `crown-mullion-${i}`,
-      { width: 0.055, height, depth: 0.07 },
+  const ribbon = (
+    name: string,
+    r: number,
+    low: (a: number) => number,
+    high: (a: number) => number,
+    material: InstanceType<Bab["StandardMaterial"]>,
+  ): void => {
+    const paths: InstanceType<typeof V>[][] = [];
+    for (let i = 0; i < tess; i++) {
+      const a = (i / tess) * Math.PI * 2;
+      const y0 = low(a);
+      const y1 = Math.max(y0, high(a));
+      paths.push([
+        new V(Math.cos(a) * r, y0, Math.sin(a) * r),
+        new V(Math.cos(a) * r, y1, Math.sin(a) * r),
+      ]);
+    }
+    const mesh = MeshBuilder.CreateRibbon(
+      name,
+      {
+        pathArray: paths,
+        closeArray: true,
+        closePath: false,
+        sideOrientation: Mesh.DOUBLESIDE,
+      },
       scene,
     );
-    bar.position.set(Math.cos(ang) * mullionR, centerY, Math.sin(ang) * mullionR);
-    bar.rotation.y = Math.PI / 2 - ang;
-    bar.material = m.facade;
-    bar.isPickable = false;
-    bars.push(bar);
+    mesh.material = material;
+    mesh.parent = parent;
+    mesh.isPickable = false;
+  };
+
+  // Glass follows the roof; the eave closes the gap right under it.
+  const glassTop = (a: number): number => roofUnder(a, gr) - ATRIUM_EAVE;
+  ribbon("atrium-glass", gr, () => floorTop, glassTop, glass);
+  ribbon(
+    "atrium-eave",
+    gr + 0.06,
+    (a) => Math.max(floorTop, roofUnder(a, gr + 0.06) - ATRIUM_EAVE),
+    (a) => roofUnder(a, gr + 0.06),
+    m.facade,
+  );
+  if (mode === "lod") return;
+
+  // Sill: plaster from the facade band to the atrium floor, only where the roof allows.
+  if (mode === "full") {
+    buildPitchedWallInfill(
+      scene,
+      bab,
+      parent,
+      m,
+      gr,
+      facadeBandTop,
+      columnTop,
+      "atrium-sill",
+      floorTop,
+    );
+    const slab = MeshBuilder.CreateCylinder(
+      "atrium-floor",
+      { height: SLAB_H, diameter: 2 * (gr - 0.1), tessellation: 48 },
+      scene,
+    );
+    slab.parent = parent;
+    slab.position.y = floorTop - SLAB_H / 2;
+    slab.material = m.floor;
+    slab.isPickable = false;
+    markWall(slab);
+
+    // The lift runs up into the atrium and stops under the roof with a flat head.
+    const lift = MeshBuilder.CreateCylinder(
+      "atrium-lift",
+      { height: 2.8, diameter: CORE_D, tessellation: 32 },
+      scene,
+    );
+    lift.parent = parent;
+    lift.position.y = floorTop + 1.4;
+    lift.material = m.partition;
+    lift.isPickable = false;
+    markWall(lift);
   }
-  // One draw for the whole ring. Boxes are unparented so the merge stays in
-  // this tower's local space, then the ring hangs on the tower.
-  const ring = Mesh.MergeMeshes(bars, true, false);
-  if (ring) {
-    ring.name = "crown-mullion";
-    ring.parent = parent;
-    ring.isPickable = false;
+
+  // Glow shell just inside the glass.
+  ribbon(
+    "atrium-glow",
+    gr - 0.25,
+    () => floorTop,
+    (a) => roofUnder(a, gr - 0.25) - 0.02,
+    atriumGlow(bab, m),
+  );
+
+  // Mullions and transoms, merged into one mesh. Boxes stay unparented so the
+  // merge is in this tower's local space.
+  const mr = gr + 0.05;
+  const bars: Mesh[] = [];
+  const box = (
+    name: string,
+    w: number,
+    h: number,
+    d: number,
+    ang: number,
+    cy: number,
+    r: number,
+  ): void => {
+    const bar = MeshBuilder.CreateBox(name, { width: w, height: h, depth: d }, scene);
+    bar.position.set(Math.cos(ang) * r, cy, Math.sin(ang) * r);
+    bar.rotation.y = Math.PI / 2 - ang;
+    bars.push(bar);
+  };
+  const step = (Math.PI * 2) / ATRIUM_MULLIONS;
+  for (let i = 0; i < ATRIUM_MULLIONS; i++) {
+    const a = i * step;
+    const top = roofUnder(a, mr) - 0.02;
+    const h = top - floorTop;
+    if (h < 0.12) continue;
+    box(`atrium-mullion-${i}`, 0.06, h, 0.09, a, floorTop + h / 2, mr);
+  }
+  // Floor-height transom rings where the glass is tall enough.
+  const chord = 2 * mr * Math.sin(step / 2);
+  for (let lvl = floorTop + ATRIUM_TRANSOM_STEP; ; lvl += ATRIUM_TRANSOM_STEP) {
+    let any = false;
+    for (let i = 0; i < ATRIUM_MULLIONS; i++) {
+      const a0 = i * step;
+      const a1 = a0 + step;
+      if (Math.min(roofUnder(a0, mr), roofUnder(a1, mr)) - ATRIUM_EAVE < lvl) continue;
+      any = true;
+      box(`atrium-transom-${i}`, chord, 0.05, 0.08, a0 + step / 2, lvl, mr * Math.cos(step / 2));
+    }
+    if (!any) break;
+  }
+  const frame = bars.length > 0 ? Mesh.MergeMeshes(bars, true, false) : null;
+  if (frame) {
+    frame.name = "atrium-mullion";
+    frame.material = m.facade;
+    frame.parent = parent;
+    frame.isPickable = false;
   }
 
   if (!interiorLamp) return;
   const lamp = new PointLight("crown-light", new Vector3(0, 0, 0), scene);
   lamp.parent = parent;
-  lamp.position.set(0, centerY, 0);
+  lamp.position.set(0, floorTop + 2.4, 0);
   lamp.diffuse = new Color3(1, 0.97, 0.9);
   lamp.specular = new Color3(0.2, 0.2, 0.18);
-  lamp.range = 9;
+  lamp.range = 12;
   lamp.intensity = 0;
   lamp.shadowEnabled = false;
+}
+
+/** Drop the CAD roof infill (plaster up the slope). The atrium glass replaces it. */
+function hideRoofInfill(node: TransformNode): void {
+  for (const mesh of node.getChildMeshes(false)) {
+    if (mesh.name.endsWith("-roofInfill")) mesh.setEnabled(false);
+  }
 }
 
 /**
@@ -3233,12 +3364,11 @@ function buildRiseStageFromCad(
     );
   }
   if (crown) {
-    const lit = { ...m, glass: crownGlass(bab, m) };
-    const placed = placeCadAssembly(crown, cadRoot, lit, {
+    const placed = placeCadAssembly(crown, cadRoot, m, {
       name: `cad-f${floors - 1}-crown`,
     });
     good &&= ok(placed);
-    if (placed) hidePunchedCrown(placed);
+    if (placed) hideRoofInfill(placed);
   } else if (good) {
     const columnTop = EXCAVATE_COLUMN_TOP + floors * FH;
     const containerTop = -EXCAVATE_DEPTH + POD.length;
@@ -3266,7 +3396,10 @@ function buildRiseStageLod(
   m: ReturnType<typeof mats>,
   floors: number,
 ): void {
-  if (buildRiseStageFromCad(scene, bab, parent, m, floors, true)) return;
+  if (buildRiseStageFromCad(scene, bab, parent, m, floors, true)) {
+    addAtrium(scene, bab, parent, m, floors, false, "lod");
+    return;
+  }
   const { MeshBuilder } = bab;
   const h = floors * FH;
   const facade = MeshBuilder.CreateCylinder(
@@ -3304,6 +3437,7 @@ function buildRiseStageLod(
   stub.material = m.column;
   stub.isPickable = false;
   mountPitchedSolarOnColumn(scene, bab, parent, m, columnTop);
+  addAtrium(scene, bab, parent, m, floors, false, "lod");
 }
 
 /** The building on the cell you are actually constructing. */
@@ -3325,10 +3459,11 @@ function buildRiseStage(
   floors: number,
   interiorLamp = false,
 ): void {
-  if (!buildRiseStageFromCad(scene, bab, parent, m, floors, false)) {
-    buildProceduralRise(scene, bab, parent, m, floors);
-  }
-  addLitCrown(scene, bab, parent, m, floors, interiorLamp);
+  const cad = buildRiseStageFromCad(scene, bab, parent, m, floors, false);
+  if (!cad) buildProceduralRise(scene, bab, parent, m, floors);
+  // CAD crowns exist for 1, 3 and 7 floors; other CAD stacks end on a mid floor.
+  const capped = cad && floors !== 1 && floors !== 3 && floors !== 7;
+  addAtrium(scene, bab, parent, m, floors, interiorLamp, capped ? "cap" : "full");
 }
 
 function buildProceduralRise(
@@ -3357,8 +3492,6 @@ function buildProceduralRise(
   // 15 m floor slabs protrude past the 12 m wall (1.5 m balcony all around).
   const slabH = SLAB_H;
 
-  const roomH = Math.min(FH - 0.4, 3.1);
-  const facadeRel = roomH * 0.92; // matches buildFloorInterior facadeTop
 
   if (pitOpen) {
     // Below-grade pit tube only — grade+ openings live in the punched facade shell
@@ -3378,31 +3511,17 @@ function buildProceduralRise(
 
     const interiorY = slabH;
     buildFloorMeterGrid(scene, bab, parent, "rise-grid-0", interiorY, FACADE_R);
-    const facadeBandTop = interiorY + facadeRel;
-    buildFloorInterior(scene, bab, parent, m, 0, interiorY, {
-      ceilingAt: (x, z) => pitchedRoofUndersideY(x, z, columnTop) - ROOF_CLEAR,
-      glassCrown: true,
-    });
-    // Above facade → pitched ribbon (skips arcs where roof already ≤ facade)
-    buildPitchedWallInfill(
-      scene,
-      bab,
-      parent,
-      m,
-      INNER_R,
-      facadeBandTop,
-      columnTop,
-      "roof-infill-0",
-    );
+    // Last normal floor: solid punched facade like the others, flat ceiling.
+    // The atrium above it is built by addAtrium.
+    buildFloorInterior(scene, bab, parent, m, 0, interiorY);
   } else {
     // Backfilled: punched facade only (no mid cylinders); spandrel to next slab;
-    // top floor ribbon to pitched roof.
+    // the atrium (addAtrium) closes the space under the roof.
     const topI = floors - 1;
     for (let i = 0; i < floors; i++) {
       const y0 = i * FH;
       const isTop = i === topI;
       const interiorY = y0 + slabH;
-      const facadeBandTop = interiorY + facadeRel;
       // Next slab underside (or this floor's nominal ceiling plane)
       const nextSlabUnder = y0 + FH;
 
@@ -3412,20 +3531,7 @@ function buildProceduralRise(
       buildFloorMeterGrid(scene, bab, parent, `rise-grid-${i}`, interiorY, FACADE_R);
 
       if (isTop) {
-        buildFloorInterior(scene, bab, parent, m, i, interiorY, {
-          ceilingAt: (x, z) => pitchedRoofUndersideY(x, z, columnTop) - ROOF_CLEAR,
-          glassCrown: true,
-        });
-        buildPitchedWallInfill(
-          scene,
-          bab,
-          parent,
-          m,
-          INNER_R,
-          facadeBandTop,
-          columnTop,
-          `roof-infill-${i}`,
-        );
+        buildFloorInterior(scene, bab, parent, m, i, interiorY);
       } else {
         buildFloorInterior(scene, bab, parent, m, i, interiorY, {
           shellTopY: nextSlabUnder,

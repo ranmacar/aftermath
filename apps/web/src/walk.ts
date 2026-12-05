@@ -819,15 +819,18 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
     // Hidden meshes are skipped by the shadow pass itself, so gantry parts cast
     // once they appear.
     const crownLights: InstanceType<typeof PointLight>[] = [];
+    const atriumGlass: { alpha: number }[] = [];
+    const atriumGlow: { alpha: number }[] = [];
     const castsShadow = (mesh: Mesh): boolean => {
       const name = mesh.name.toLowerCase();
-      if (/lbl-|stream|marker|hex-|grid|cloud|sky-sun|^ground$/.test(name)) return false;
+      if (/lbl-|stream|marker|hex-|grid|cloud|sky-sun|glow|^ground$/.test(name)) return false;
       if (/crowd/.test(name)) return /torso|hip|head/.test(name);
       // Transparent panes do not cast.
       if (mesh.material && mesh.material.alpha < 1) return false;
       return !/glass/.test(name);
     };
-    const receivesShadow = (name: string) => !/lbl-|glass|marker|hex-/.test(name.toLowerCase());
+    const receivesShadow = (name: string) =>
+      !/lbl-|glass|glow|marker|hex-/.test(name.toLowerCase());
     const bindShadows = (): void => {
       const root = activeWalk?.strip;
       if (!root) return;
@@ -859,6 +862,12 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       }
       bindShadowsFn = bindShadows;
       crownLights.length = 0;
+      atriumGlass.length = 0;
+      atriumGlow.length = 0;
+      for (const mat of scene.materials) {
+        if (mat.name === "st-glass-crown") atriumGlass.push(mat);
+        else if (mat.name === "st-atrium-glow") atriumGlow.push(mat);
+      }
       for (const node of scene.lights) {
         if (node instanceof PointLight && node.name === "crown-light") crownLights.push(node);
       }
@@ -969,6 +978,10 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
         lamp.intensity = 0.7 * outside;
         lamp.setEnabled(outside > 0.04);
       }
+      // Warm interior seen through the atrium glass from dusk through the night.
+      const glow = Math.min(1, look.night + 0.55 * look.warmth * look.day);
+      for (const mat of atriumGlow) mat.alpha = 0.62 * glow;
+      for (const mat of atriumGlass) mat.alpha = 0.22 + 0.1 * glow;
       const far = 420;
       const above = sv.up > 0.012;
       sunDisc.position.set(

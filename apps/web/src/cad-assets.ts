@@ -60,6 +60,7 @@ export type CadMatKey =
   | "wood"
   | "dirt"
   | "facade"
+  | "roofInfill"
   | "windowFrame";
 
 /**
@@ -74,10 +75,10 @@ export function cadMaterialKey(part: string): CadMatKey {
   if (/^Window glass/.test(n)) return "glass";
   if (/^Window frame/.test(n)) return "windowFrame";
   if (/door leaf/i.test(n)) return "door";
-  // Facade is its own mesh so the top storey can drop the punched plaster
-  // and read as the glass lantern. Frames stay separate for the same reason.
   if (/^Facade /.test(n)) return "facade";
-  if (/^(Roof infill|Pit wall|Main door frame|Door frame)/.test(n)) return "wall";
+  // Own mesh so the atrium can replace the plaster slope with glass.
+  if (/^Roof infill/.test(n)) return "roofInfill";
+  if (/^(Pit wall|Main door frame|Door frame)/.test(n)) return "wall";
   if (
     /^(Corridor wall|Elevator|Core tangent|Bedroom-bath|Living-bedroom|Radial demise|Separator door frame)/.test(
       n,
