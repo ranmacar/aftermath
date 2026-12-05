@@ -8,6 +8,8 @@ import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { CSG } from "@babylonjs/core/Meshes/csg";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
+import { PointLight } from "@babylonjs/core/Lights/pointLight";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
   cellCenterEnu,
   habitatClusterCells,
@@ -109,40 +111,54 @@ function kitMesh(
 
 function mats(scene: Scene, bab: Bab) {
   const { StandardMaterial, Color3 } = bab;
-  const mk = (name: string, r: number, g: number, b: number, a = 1) => {
+  // spec is highlight strength, power is tightness. Matte plaster stays dull;
+  // metal and the solar glass take a tighter glint so the sun reads on them.
+  const mk = (
+    name: string,
+    r: number,
+    g: number,
+    b: number,
+    spec = 0.04,
+    power = 12,
+    a = 1,
+  ) => {
     const m = new StandardMaterial(name, scene);
     m.diffuseColor = new Color3(r, g, b);
-    m.specularColor = new Color3(0.06, 0.06, 0.06);
+    m.specularColor = new Color3(spec, spec, spec);
+    m.specularPower = power;
     if (a < 1) m.alpha = a;
     return m;
   };
   const out = {
-    corten: mk("st-corten", 0.45, 0.28, 0.16),
-    tube: mk("st-tube", 0.55, 0.58, 0.52),
-    console: mk("st-console", 0.2, 0.22, 0.18),
-    solar: mk("st-solar", 0.08, 0.12, 0.22),
-    solarFrame: mk("st-solar-f", 0.35, 0.35, 0.38),
-    dirt: mk("st-dirt", 0.32, 0.26, 0.18),
-    soil: mk("st-soil", 0.28, 0.22, 0.14),
-    crop: mk("st-crop", 0.28, 0.42, 0.22),
-    shrub: mk("st-shrub", 0.22, 0.38, 0.18),
-    canopy: mk("st-canopy", 0.18, 0.34, 0.16),
-    trunk: mk("st-trunk", 0.28, 0.2, 0.12),
-    wall: mk("st-wall", 0.78, 0.78, 0.74),
-    glass: mk("st-glass", 0.55, 0.75, 0.85, 0.28),
-    column: mk("st-col", 0.35, 0.35, 0.35),
-    floor: mk("st-floor", 0.88, 0.88, 0.86),
-    rail: mk("st-rail", 0.12, 0.12, 0.12),
-    partition: mk("st-part", 0.32, 0.32, 0.34),
-    door: mk("st-door", 0.45, 0.3, 0.16),
-    furni: mk("st-furni", 0.92, 0.92, 0.9),
-    seat: mk("st-seat", 0.45, 0.45, 0.48),
-    facade: mk("st-facade", 0.92, 0.92, 0.9),
-    labelBg: mk("st-label", 0.12, 0.14, 0.1),
+    corten: mk("st-corten", 0.5, 0.27, 0.13, 0.05, 8),
+    tube: mk("st-tube", 0.62, 0.64, 0.58, 0.32, 42),
+    console: mk("st-console", 0.16, 0.18, 0.15, 0.1, 22),
+    solar: mk("st-solar", 0.04, 0.07, 0.14, 0.5, 72),
+    solarFrame: mk("st-solar-f", 0.4, 0.42, 0.44, 0.26, 36),
+    wood: mk("st-wood", 0.42, 0.3, 0.16, 0.04, 8),
+    dirt: mk("st-dirt", 0.34, 0.26, 0.16, 0.02, 4),
+    soil: mk("st-soil", 0.3, 0.22, 0.13, 0.02, 4),
+    crop: mk("st-crop", 0.26, 0.44, 0.18, 0.03, 8),
+    shrub: mk("st-shrub", 0.2, 0.38, 0.16, 0.03, 8),
+    canopy: mk("st-canopy", 0.16, 0.34, 0.14, 0.03, 8),
+    trunk: mk("st-trunk", 0.32, 0.22, 0.12, 0.03, 6),
+    wall: mk("st-wall", 0.8, 0.76, 0.68, 0.04, 8),
+    glass: mk("st-glass", 0.62, 0.78, 0.86, 0.55, 64, 0.35),
+    column: mk("st-col", 0.4, 0.4, 0.38, 0.16, 28),
+    floor: mk("st-floor", 0.76, 0.73, 0.68, 0.05, 10),
+    rail: mk("st-rail", 0.12, 0.12, 0.13, 0.38, 48),
+    partition: mk("st-part", 0.34, 0.33, 0.32, 0.04, 10),
+    door: mk("st-door", 0.42, 0.27, 0.14, 0.05, 10),
+    furni: mk("st-furni", 0.9, 0.88, 0.84, 0.06, 14),
+    seat: mk("st-seat", 0.42, 0.44, 0.46, 0.08, 16),
+    facade: mk("st-facade", 0.84, 0.8, 0.72, 0.045, 12),
+    labelBg: mk("st-label", 0.12, 0.14, 0.1, 0, 4),
   };
   out.glass.transparencyMode = 2;
   out.glass.backFaceCulling = false;
-  out.glass.specularColor = new Color3(0.4, 0.45, 0.5);
+  out.glass.specularColor = new Color3(0.65, 0.7, 0.75);
+  // Leave these unfrozen. A frozen material skips the shadow-depth compile,
+  // so the mesh is in the caster list and still draws no shadow.
   return out;
 }
 
@@ -236,11 +252,6 @@ function buildSolarPanel(
   rim.position.set(0, 0.08, 0);
 }
 
-function woodMat(m: ReturnType<typeof mats>): ReturnType<typeof mats>["solarFrame"] {
-  m.solarFrame.diffuseColor.set(0.42, 0.3, 0.16);
-  return m.solarFrame;
-}
-
 /** Vertical ISO container (length = up). Centered on Y. */
 function buildVerticalContainer(
   scene: Scene,
@@ -331,7 +342,7 @@ function buildBeamToColumn(
   innerR = POD.tubeDiameter * 0.6,
 ): void {
   const { MeshBuilder } = bab;
-  const wood = woodMat(m);
+  const wood = m.wood;
   // Pitched roof (rotation.x = -pitch) lifts the +Z edge — bridge on that high side.
   const outerZ = shaftR + BRIDGE_OUTER_EXTRA; // past berm, outside the hole
   const innerZ = innerR;
@@ -584,7 +595,6 @@ function buildExcavateStage(
 ): void {
   // Onshape stage_excavate: pod, column, console, pitched solar, bridge, berm.
   if (placeCadAssembly("stage_excavate", parent, m, { name: "cad-excavate" })) {
-    woodMat(m); // bridge + rim share solarFrame (procedural side effect)
     return;
   }
   const floorY = -EXCAVATE_DEPTH;
@@ -597,11 +607,13 @@ function buildExcavateStage(
 }
 
 /**
- * Last stage: gantry pivots to dig, sets the tech container, pours the column,
- * then climbs it to pour slab wedges and wall panels.
+ * Last stage: set out the ring, pitch the roof, dig and berm, pour the column,
+ * slip the basement, then each floor as beams, rings, slab and a wall with
+ * storey joints and window bays. The finished shell holds, then the loop repeats.
  */
 const GANTRY_FLOORS = 3;
-const GANTRY_LOOP_S = 78;
+/** Build runs to ~71.5s; the rest is the finished shell sitting in the light. */
+const GANTRY_LOOP_S = 96;
 /** Outer shell thickness. The 2.5 m balcony zone is not solid wall. */
 const OUTER_WALL_T = 0.4;
 
@@ -618,7 +630,8 @@ function buildGantryStage(
   const { MeshBuilder, TransformNode, StandardMaterial, Color3 } = bab;
   const steel = new StandardMaterial("gantry-steel", scene);
   steel.diffuseColor = new Color3(0.82, 0.62, 0.12);
-  steel.specularColor = new Color3(0.08, 0.08, 0.08);
+  steel.specularColor = new Color3(0.32, 0.26, 0.08);
+  steel.specularPower = 40;
 
   const pitBottom = -EXCAVATE_DEPTH;
   const containerTop = pitBottom + POD.length;
@@ -904,6 +917,101 @@ function buildGantryStage(
   roofDisc.material = m.solar;
   roofDisc.parent = roof;
 
+  // Setting-out: stakes and a chalk ring before the spoil covers them.
+  const stakeMat = new StandardMaterial("stake", scene);
+  stakeMat.diffuseColor = new Color3(0.72, 0.7, 0.62);
+  stakeMat.specularColor = new Color3(0.04, 0.04, 0.04);
+  const stakes: import("@babylonjs/core").Mesh[] = [];
+  for (let k = 0; k < 8; k++) {
+    const ang = (k / 8) * Math.PI * 2;
+    const stake = MeshBuilder.CreateCylinder(
+      `stake-${k}`,
+      { height: 1.15, diameter: 0.06, tessellation: 6 },
+      scene,
+    );
+    stake.material = stakeMat;
+    stake.parent = parent;
+    stake.position.set(Math.cos(ang) * (OUTER_R + 1.5), 0.58, Math.sin(ang) * (OUTER_R + 1.5));
+    stakes.push(stake);
+  }
+  const chalkMat = new StandardMaterial("chalk", scene);
+  chalkMat.diffuseColor = new Color3(0.9, 0.9, 0.86);
+  chalkMat.specularColor = new Color3(0.02, 0.02, 0.02);
+  const chalk = MeshBuilder.CreateTorus(
+    "chalk",
+    { diameter: OUTER_R * 2, thickness: 0.05, tessellation: 56 },
+    scene,
+  );
+  chalk.material = chalkMat;
+  chalk.parent = parent;
+  chalk.position.y = 0.05;
+
+  // Spoil heaps around the berm, not just the torus.
+  const heaps: import("@babylonjs/core").Mesh[] = [];
+  for (let k = 0; k < 6; k++) {
+    const ang = (k / 6) * Math.PI * 2 + 0.35;
+    const heap = MeshBuilder.CreateSphere(
+      `spoil-${k}`,
+      { diameter: 2.3, segments: 6 },
+      scene,
+    );
+    heap.material = m.dirt;
+    heap.parent = parent;
+    const r = OUTER_R + 3.3;
+    heap.position.set(Math.cos(ang) * r, 0.2, Math.sin(ang) * r);
+    heap.scaling.set(1.25, 0.2, 1);
+    heap.isVisible = false;
+    heaps.push(heap);
+  }
+
+  // Storey joints and window bays so the slip wall finishes as a building.
+  const jointMat = new StandardMaterial("storey-joint", scene);
+  jointMat.diffuseColor = new Color3(0.55, 0.52, 0.46);
+  jointMat.specularColor = new Color3(0.04, 0.04, 0.04);
+  const joints: import("@babylonjs/core").Mesh[] = [];
+  for (let i = 1; i <= GANTRY_FLOORS; i++) {
+    const joint = MeshBuilder.CreateTorus(
+      `joint-${i}`,
+      { diameter: shellOuterD + 0.1, thickness: 0.08, tessellation: 48 },
+      scene,
+    );
+    joint.material = jointMat;
+    joint.parent = parent;
+    joint.position.y = i * FH;
+    joint.isVisible = false;
+    joints.push(joint);
+  }
+  const bays: { mesh: import("@babylonjs/core").Mesh; sill: number }[] = [];
+  for (let i = 0; i < GANTRY_FLOORS; i++) {
+    const sill = i * FH + 1.05;
+    for (let k = 0; k < 4; k++) {
+      const ang = Math.PI / 4 + (k / 4) * Math.PI * 2;
+      const bay = MeshBuilder.CreateBox(
+        `glass-bay-${i}-${k}`,
+        { width: 1.25, height: 1.4, depth: 0.28 },
+        scene,
+      );
+      bay.material = m.glass;
+      bay.parent = parent;
+      const r = OUTER_R - OUTER_WALL_T / 2;
+      bay.position.set(Math.cos(ang) * r, sill + 0.7, Math.sin(ang) * r);
+      // Yaw so the thin axis points out from the centre.
+      bay.rotation.y = Math.PI / 2 - ang;
+      bay.isVisible = false;
+      bays.push({ mesh: bay, sill });
+    }
+  }
+
+  // Hoist line. Cylinder is 1 m along Y; rotation.z aims that axis in the gantry XY plane.
+  const cable = MeshBuilder.CreateCylinder(
+    "gantry-cable",
+    { height: 1, diameter: 0.035, tessellation: 6 },
+    scene,
+  );
+  cable.material = m.column;
+  cable.parent = gantry;
+  cable.isVisible = false;
+
   const setGrowY = (
     mesh: import("@babylonjs/core").Mesh,
     bottom: number,
@@ -922,6 +1030,7 @@ function buildGantryStage(
     const digEnd = 16;
     const colEnd = 26;
     let carriageY = 2.2;
+    let detailWallTop = 0;
     let spin = t * 0.7;
     let dip = 0.15;
     let bermT = 0;
@@ -1161,6 +1270,7 @@ function buildGantryStage(
       const startTop = wallStoreys === 0 ? wallBottom : wallStoreys * FH;
       const endTop = (wallStoreys + 1) * FH;
       const wallTop = startTop + (endTop - startTop) * wallU;
+      detailWallTop = wallTop;
       if (wallTop <= wallBottom + 0.02) {
         setGrowY(slipWall, wallBottom, wallFullH, 0);
         slipForm.isVisible = false;
@@ -1184,6 +1294,32 @@ function buildGantryStage(
     trolley.position.x = trolleyX;
     stream.isVisible = pour;
     bucket.isVisible = t < digEnd;
+    const settingOut = t < digEnd * 0.5;
+    for (const stake of stakes) stake.isVisible = settingOut;
+    chalk.isVisible = t < digEnd * 0.8 && bermT < 0.65;
+    for (const heap of heaps) {
+      heap.isVisible = bermT > 0.08;
+      heap.scaling.y = 0.18 + 0.62 * bermT;
+      heap.position.y = 0.15 + 0.45 * bermT;
+    }
+    for (const joint of joints) joint.isVisible = detailWallTop >= joint.position.y - 0.05;
+    for (const bay of bays) bay.mesh.isVisible = detailWallTop >= bay.sill + 1.35;
+    if (gantry.isEnabled()) {
+      const ax = trolleyX;
+      const ay = 0.22;
+      const bx = boomLen + 0.28 * Math.sin(dip);
+      const by = -0.25 * Math.cos(dip);
+      const dx = bx - ax;
+      const dy = by - ay;
+      const span = Math.hypot(dx, dy);
+      cable.isVisible = span > 0.2;
+      cable.scaling.y = span;
+      cable.position.set((ax + bx) / 2, (ay + by) / 2, 0);
+      // +rotation.z swings +Y toward -X, so negate the heading from +Y to the span.
+      cable.rotation.z = -Math.atan2(dx, dy);
+    } else {
+      cable.isVisible = false;
+    }
     roof.setEnabled(true);
     if (t >= digEnd) {
       // Low rim of the pitched disc sits just above the local hinge.
@@ -2086,7 +2222,7 @@ function buildLivingBedroomSeparator(
 
 
 
-/** 1 m cartesian grid on a circular floor (clipped to radius). */
+/** 1 m cartesian grid on a circular floor (clipped to radius). One mesh, not one per line. */
 function buildFloorMeterGrid(
   scene: Scene,
   bab: Bab,
@@ -2101,22 +2237,20 @@ function buildFloorMeterGrid(
   const color = new Color3(0.4, 0.4, 0.38);
   const r2 = radius * radius;
   const lim = Math.floor(radius - 0.02);
-  const add = (id: string, ax: number, az: number, bx: number, bz: number): void => {
-    const line = MeshBuilder.CreateLines(
-      id,
-      { points: [new Vector3(ax, y, az), new Vector3(bx, y, bz)] },
-      scene,
-    );
-    line.color = color;
-    line.parent = parent;
-    line.isPickable = false;
-  };
+  const lines: InstanceType<typeof Vector3>[][] = [];
   for (let i = -lim; i <= lim; i++) {
     const extent = Math.sqrt(Math.max(0, r2 - i * i));
     if (extent < 0.08) continue;
-    add(`${name}-gx-${i}`, i, -extent, i, extent);
-    add(`${name}-gz-${i}`, -extent, i, extent, i);
+    lines.push(
+      [new Vector3(i, y, -extent), new Vector3(i, y, extent)],
+      [new Vector3(-extent, y, i), new Vector3(extent, y, i)],
+    );
   }
+  if (lines.length === 0) return;
+  const grid = MeshBuilder.CreateLineSystem(name, { lines, useVertexAlpha: false }, scene);
+  grid.color = color;
+  grid.parent = parent;
+  grid.isPickable = false;
 }
 
 /** Nested floor plan: outer Ø15, inner Ø6.5, elevator core Ø3 (m). */
@@ -2187,6 +2321,9 @@ type FloorInteriorOpts = {
   ceilingAt?: (x: number, z: number) => number;
   /** Outer shell top Y (absolute). Defaults to y0 + facadeTop. Mid floors: next slab underside. */
   shellTopY?: number;
+  /** Top storey is the glass lantern. Skip the punched plaster shell, its
+   * windows and doors, and the balcony rail that would cross the glass. */
+  glassCrown?: boolean;
 };
 
 /**
@@ -2385,7 +2522,7 @@ function buildFloorInterior(
       corridorOpenings.push(unitCut);
     }
 
-    {
+    if (!opts.glassCrown) {
       const nWin = isLiving || isBedroom ? 3 : 2;
       const slots = equalFacadeMids(room.a0, room.a1, nWin + 1);
       const preferDoor = isLiving ? mainAng : (room.a0 + room.a1) / 2;
@@ -2489,23 +2626,26 @@ function buildFloorInterior(
     undefined,
   );
 
-  // Outer Ø15 facade
-  buildPunchedCylinderWall(
-    scene,
-    bab,
-    parent,
-    m.wall,
-    `facade-shell-${floorIndex}`,
-    outerR,
-    y0,
-    shellTopY,
-    wallDepth,
-    facadeOpenings,
-    ceilAt,
-  );
+  // Outer Ø15 facade. The top storey is the glass lantern instead.
+  if (!opts.glassCrown) {
+    buildPunchedCylinderWall(
+      scene,
+      bab,
+      parent,
+      m.wall,
+      `facade-shell-${floorIndex}`,
+      outerR,
+      y0,
+      shellTopY,
+      wallDepth,
+      facadeOpenings,
+      ceilAt,
+    );
+  }
 
-  // Gate newels + balcony rail on OD — newels on every floor (incl. 0); full loop above grade
-  {
+  // Gate newels + balcony rail on OD — newels on every floor (incl. 0); full loop above grade.
+  // The glass crown has no rail across the lantern; the slab ring is the brim.
+  if (!opts.glassCrown) {
     const g = gateHalfAng();
     const aL = mainAng - STAIR_HAND * g; // arrival
     const aR = mainAng + STAIR_HAND * g; // departure
@@ -2927,6 +3067,113 @@ function buildFlight(
 
 }
 
+/** Clear glass for the top storey. The brightness is a lamp inside, not the pane. */
+const crownGlassFor = new WeakMap<object, InstanceType<Bab["StandardMaterial"]>>();
+
+function crownGlass(
+  bab: Bab,
+  m: ReturnType<typeof mats>,
+): InstanceType<Bab["StandardMaterial"]> {
+  const hit = crownGlassFor.get(m);
+  if (hit) return hit;
+  const { Color3 } = bab;
+  const glass = m.glass.clone("st-glass-crown");
+  glass.diffuseColor = new Color3(0.72, 0.8, 0.84);
+  glass.emissiveColor = new Color3(0, 0, 0);
+  glass.alpha = 0.22;
+  crownGlassFor.set(m, glass);
+  return glass;
+}
+
+/** Drop the punched plaster, frames and small panes on a CAD crown. The lantern replaces them. */
+function hidePunchedCrown(node: TransformNode): void {
+  for (const mesh of node.getChildMeshes(false)) {
+    const n = mesh.name;
+    if (n.endsWith("-facade") || n.endsWith("-windowFrame") || n.endsWith("-glass")) {
+      mesh.setEnabled(false);
+    }
+  }
+}
+
+/**
+ * Top storey: mostly glass, so the room shows through. The lamp inside
+ * follows the daylight outside and is switched off at night.
+ * `interiorLamp` is only the tower you are in. Reference stages stay glass
+ * without another point light, so every surface can stay on four lights.
+ */
+function addLitCrown(
+  scene: Scene,
+  bab: Bab,
+  parent: TransformNode,
+  m: ReturnType<typeof mats>,
+  floors: number,
+  interiorLamp: boolean,
+): void {
+  if (floors < 1) return;
+  const { MeshBuilder, Color3 } = bab;
+  const glass = crownGlass(bab, m);
+  // Same band the punched facade used to occupy, sitting on the balcony slab.
+  const facadeH = Math.min(FH - 0.4, 3.1) * 0.92;
+  const baseY = (floors - 1) * FH + SLAB_H;
+  const height = facadeH - 0.06;
+  const centerY = baseY + height / 2;
+  const diameter = FACADE_R * 2 + 0.08;
+  const lantern = MeshBuilder.CreateCylinder(
+    "glass-crown-lantern",
+    { height, diameter, tessellation: 32, cap: Mesh.NO_CAP },
+    scene,
+  );
+  lantern.parent = parent;
+  lantern.position.y = centerY;
+  lantern.material = glass;
+  lantern.isPickable = false;
+
+  const head = MeshBuilder.CreateCylinder(
+    "crown-head",
+    { height: 0.07, diameter: diameter + 0.1, tessellation: 32, cap: Mesh.NO_CAP },
+    scene,
+  );
+  head.parent = parent;
+  head.position.y = baseY + height + 0.04;
+  head.material = m.facade;
+  head.isPickable = false;
+
+  const mullions = 24;
+  const mullionR = diameter / 2 + 0.03;
+  const bars: Mesh[] = [];
+  for (let i = 0; i < mullions; i++) {
+    const ang = (i / mullions) * Math.PI * 2;
+    const bar = MeshBuilder.CreateBox(
+      `glass-crown-mullion-${i}`,
+      { width: 0.055, height, depth: 0.07 },
+      scene,
+    );
+    bar.position.set(Math.cos(ang) * mullionR, centerY, Math.sin(ang) * mullionR);
+    bar.rotation.y = Math.PI / 2 - ang;
+    bar.material = m.facade;
+    bar.isPickable = false;
+    bars.push(bar);
+  }
+  // One draw for the whole ring. Boxes are unparented so the merge stays in
+  // this tower's local space, then the ring hangs on the tower.
+  const ring = Mesh.MergeMeshes(bars, true, false);
+  if (ring) {
+    ring.name = "glass-crown-mullion";
+    ring.parent = parent;
+    ring.isPickable = false;
+  }
+
+  if (!interiorLamp) return;
+  const lamp = new PointLight("crown-light", new Vector3(0, 0, 0), scene);
+  lamp.parent = parent;
+  lamp.position.set(0, centerY, 0);
+  lamp.diffuse = new Color3(1, 0.97, 0.9);
+  lamp.specular = new Color3(0.2, 0.2, 0.18);
+  lamp.range = 9;
+  lamp.intensity = 0;
+  lamp.shadowEnabled = false;
+}
+
 /**
  * Onshape tower (cad/onshape/Tower.fs), same layout as the procedural rise:
  *  - floor 0: `tower_floor` (flight up to 1)
@@ -2951,9 +3198,17 @@ function buildRiseStageFromCad(
     if (floors !== 7 || !cadAssetReady("tower_lod")) return false;
     return placeCadAssembly("tower_lod", parent, m, { name: "cad-tower-lod" }) !== null;
   }
-  const crown = `tower_crown_${floors}` as CadAsset;
-  if (![1, 3, 7].includes(floors) || !cadAssetReady(crown)) return false;
+  // Crowns exist for 1, 3 and 7. Other counts stack floor plates and cap
+  // them with the hatch column, bridge and pitched solar.
+  const crown =
+    floors === 1 || floors === 3 || floors === 7
+      ? (`tower_crown_${floors}` as CadAsset)
+      : null;
+  if (floors < 1) return false;
+  if (crown && !cadAssetReady(crown)) return false;
+  if (floors === 1 && !crown) return false;
   if (floors >= 2 && !cadAssetReady("tower_floor")) return false;
+  if (floors >= 2 && !crown && !cadAssetReady("tower_floor_mid")) return false;
   if (floors >= 3 && !cadAssetReady("tower_floor_mid")) return false;
 
   const { TransformNode } = bab;
@@ -2964,7 +3219,8 @@ function buildRiseStageFromCad(
   if (floors >= 2) {
     good &&= ok(placeCadAssembly("tower_floor", cadRoot, m, { name: "cad-f0" }));
   }
-  for (let i = 1; i <= floors - 2 && good; i++) {
+  const lastMid = crown ? floors - 2 : floors - 1;
+  for (let i = 1; i <= lastMid && good; i++) {
     good &&= ok(
       placeCadAssembly("tower_floor_mid", cadRoot, m, {
         name: `cad-f${i}`,
@@ -2973,13 +3229,25 @@ function buildRiseStageFromCad(
       }),
     );
   }
-  good &&= ok(placeCadAssembly(crown, cadRoot, m, { name: `cad-f${floors - 1}-crown` }));
+  if (crown) {
+    const lit = { ...m, glass: crownGlass(bab, m) };
+    const placed = placeCadAssembly(crown, cadRoot, lit, {
+      name: `cad-f${floors - 1}-crown`,
+    });
+    good &&= ok(placed);
+    if (placed) hidePunchedCrown(placed);
+  } else if (good) {
+    const columnTop = EXCAVATE_COLUMN_TOP + floors * FH;
+    const containerTop = -EXCAVATE_DEPTH + POD.length;
+    buildColumnWithConsole(scene, bab, cadRoot, m, containerTop, columnTop);
+    mountPitchedSolarOnColumn(scene, bab, cadRoot, m, columnTop);
+    buildBeamToColumn(scene, bab, cadRoot, m, OUTER_R, INNER_R - 0.05);
+  }
   if (!good) {
     console.warn("[stages] CAD tower placement failed; falling back");
     cadRoot.dispose(false, false);
     return false;
   }
-  woodMat(m); // bridge + rim share solarFrame (procedural side effect)
   // Meter grid lines are an in-game measuring aid, not geometry — keep them.
   for (let i = 0; i < floors; i++) {
     buildFloorMeterGrid(scene, bab, parent, `rise-grid-${i}`, i * FH + SLAB_H, FACADE_R);
@@ -3035,14 +3303,38 @@ function buildRiseStageLod(
   mountPitchedSolarOnColumn(scene, bab, parent, m, columnTop);
 }
 
+/** The building on the cell you are actually constructing. */
+export function buildLiveTower(
+  scene: Scene,
+  bab: Bab,
+  parent: TransformNode,
+  floors: number,
+): void {
+  if (floors < 1) return;
+  buildRiseStage(scene, bab, parent, mats(scene, bab), floors, true);
+}
+
 function buildRiseStage(
   scene: Scene,
   bab: Bab,
   parent: TransformNode,
   m: ReturnType<typeof mats>,
   floors: number,
+  interiorLamp = false,
 ): void {
-  if (buildRiseStageFromCad(scene, bab, parent, m, floors, false)) return;
+  if (!buildRiseStageFromCad(scene, bab, parent, m, floors, false)) {
+    buildProceduralRise(scene, bab, parent, m, floors);
+  }
+  addLitCrown(scene, bab, parent, m, floors, interiorLamp);
+}
+
+function buildProceduralRise(
+  scene: Scene,
+  bab: Bab,
+  parent: TransformNode,
+  m: ReturnType<typeof mats>,
+  floors: number,
+): void {
   const columnTop = EXCAVATE_COLUMN_TOP + floors * FH;
   const shaftR = OUTER_R;
   const floorY = -EXCAVATE_DEPTH;
@@ -3086,6 +3378,7 @@ function buildRiseStage(
     const facadeBandTop = interiorY + facadeRel;
     buildFloorInterior(scene, bab, parent, m, 0, interiorY, {
       ceilingAt: (x, z) => pitchedRoofUndersideY(x, z, columnTop) - ROOF_CLEAR,
+      glassCrown: true,
     });
     // Above facade → pitched ribbon (skips arcs where roof already ≤ facade)
     buildPitchedWallInfill(
@@ -3118,6 +3411,7 @@ function buildRiseStage(
       if (isTop) {
         buildFloorInterior(scene, bab, parent, m, i, interiorY, {
           ceilingAt: (x, z) => pitchedRoofUndersideY(x, z, columnTop) - ROOF_CLEAR,
+          glassCrown: true,
         });
         buildPitchedWallInfill(
           scene,
@@ -3211,6 +3505,8 @@ export function walkSurfaceY(
   layout: WalkLayout = "stages",
   agroYaw = 0,
   focusCell: string | null = null,
+  /** Floors of the tower standing on the cell origin (Build), in addition to the reference stages. */
+  liveFloors = 0,
 ): number {
   const decks: number[] = [];
 
@@ -3231,6 +3527,9 @@ export function walkSurfaceY(
           floors: stageFloors(stage.id),
           isExcavate: stage.id === "excavate",
         }));
+  if (layout === "stages" && liveFloors > 0) {
+    sites.unshift({ x: 0, z: 0, floors: liveFloors, isExcavate: false });
+  }
 
   for (const stage of sites) {
     const floors = stage.floors;
@@ -3962,7 +4261,7 @@ export function buildHabitatStrip(
       groundAt(hub.x + lx, hub.z + lz);
     const isFocus = hub.cell === cell;
     if (isFocus) {
-      buildRiseStage(scene, bab, root, m, TOWER_SPEC.floorsFull);
+      buildRiseStage(scene, bab, root, m, TOWER_SPEC.floorsFull, true);
       buildAgrokruh(scene, bab, root, m, localGround, hub.yaw, hub.cell, "full");
       spawnHabitatCrowd(scene, bab, root, localGround, hub.yaw);
     } else {

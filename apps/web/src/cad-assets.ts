@@ -57,8 +57,10 @@ export type CadMatKey =
   | "console"
   | "solar"
   | "solarFrame"
+  | "wood"
   | "dirt"
-  | "facade";
+  | "facade"
+  | "windowFrame";
 
 /**
  * Onshape part name → game material, mirroring what the procedural builders
@@ -70,8 +72,12 @@ export function cadMaterialKey(part: string): CadMatKey {
   if (/^Stair tread/.test(n)) return "door";
   if (/^(Stair rail|Balcony post|Balcony rail|Gate newel)/.test(n)) return "rail";
   if (/^Window glass/.test(n)) return "glass";
+  if (/^Window frame/.test(n)) return "windowFrame";
   if (/door leaf/i.test(n)) return "door";
-  if (/^(Facade|Window frame|Roof infill|Pit wall|Main door frame|Door frame)/.test(n)) return "wall";
+  // Facade is its own mesh so the top storey can drop the punched plaster
+  // and read as the glass lantern. Frames stay separate for the same reason.
+  if (/^Facade /.test(n)) return "facade";
+  if (/^(Roof infill|Pit wall|Main door frame|Door frame)/.test(n)) return "wall";
   if (
     /^(Corridor wall|Elevator|Core tangent|Bedroom-bath|Living-bedroom|Radial demise|Separator door frame)/.test(
       n,
@@ -84,7 +90,8 @@ export function cadMaterialKey(part: string): CadMatKey {
   if (/^LOD column/.test(n)) return "column";
   if (/^(Pod console|Roof console|Tech door)/.test(n)) return "console";
   if (/^Solar disc/.test(n)) return "solar";
-  if (/^(Solar rim|Bridge deck|Bridge post)/.test(n)) return "solarFrame";
+  if (/^Solar rim/.test(n)) return "solarFrame";
+  if (/^(Bridge deck|Bridge post)/.test(n)) return "wood";
   if (/^Spoil berm/.test(n)) return "dirt";
   if (/^LOD facade/.test(n)) return "facade";
   return "wall";

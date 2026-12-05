@@ -1,5 +1,6 @@
 import { currentQuest, type Settlement } from "@aftermath/sim";
-import { habitatClusterCells, hexRingEnuRelative } from "./geo";
+import { cellOrigin, habitatClusterCells, hexRingEnuRelative } from "./geo";
+import { DAY_SECONDS, formatClock, lightLook, sunVector, wrapHours } from "./sun";
 import { INTERACT, POD } from "./placements";
 import { applyQuest, awaken } from "./settlement-store";
 import { loadTerrainPatch, samplePatch } from "./terrain";
@@ -11,6 +12,7 @@ import {
   buildBuriedPod,
   buildConstructionStrip,
   buildHabitatStrip,
+  buildLiveTower,
   h3AgroYaw,
   walkSurfaceY,
   BRIDGE_DECK_TOP,
@@ -19,7 +21,7 @@ import {
 } from "./stages";
 import { cadPart, preloadCadAssets, useCadGlbs } from "./cad-assets";
 import { attachTouchLook } from "./touch-look";
-import { carveTerrainPit } from "./carve";
+import { carveTerrainPit, setTerrainPitFraction } from "./carve";
 import { type LoopUi, loopToSettlement, mountLoop } from "./loop-ui";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 
@@ -53,7 +55,13 @@ type ActiveWalkSession = {
   bab: unknown;
   groundAt: (x: number, z: number) => number;
   ground: Mesh | null;
-  strip: { dispose: (doNotRecurse?: boolean, disposeMaterialAndTextures?: boolean) => void };
+  strip: {
+    dispose: (doNotRecurse?: boolean, disposeMaterialAndTextures?: boolean) => void;
+    getChildMeshes?: (directDescendantsOnly?: boolean) => Mesh[];
+    getChildren: () => { name: string; getChildMeshes?: (directDescendantsOnly?: boolean) => Mesh[] }[];
+  };
+  /** Reattach shadow casters after the strip is hot-reloaded. */
+  bindShadows?: () => void;
   camera: {
     position: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void };
     rotation: { x: number; y: number; z: number };
@@ -136,6 +144,7 @@ async function rebuildWalkStrip(
             session.groundAt,
             session.ground,
           );
+    session.bindShadows?.();
     const pose = readCam(session.cell, session.layout);
     if (pose) applyCam(session.camera, pose);
     console.info(`[walk] ${session.layout} strip hot-reloaded`);
@@ -169,15 +178,40 @@ if (import.meta.hot) {
 
 
 /**
- * Phones report DPR 3 (iPhone) / 2.6 (Pixel): rendering the CAD scene at that
- * size costs ~2-4x the fill rate for little visible gain. Cap touch devices
- * at 1.5x; desktop (mouse) keeps native DPR.
+ * Phones report DPR 3 (iPhone) / 2.6 (Pixel). A CAD scene at that size costs
+ * about four times the fill rate. Cap touch at 1.5x and desktop at 2x.
  */
-function capMobilePixelRatio(eng: { setHardwareScalingLevel: (level: number) => void }): void {
+function capPixelRatio(eng: { setHardwareScalingLevel: (level: number) => void }): void {
   const coarse =
     typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
   const dpr = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
-  if (coarse && dpr > 1.5) eng.setHardwareScalingLevel(1 / 1.5);
+  const cap = coarse ? 1.5 : 2;
+  if (dpr > cap) eng.setHardwareScalingLevel(1 / cap);
+}
+
+/** Static meshes keep a frozen world matrix and a sphere cull. Gantry and the crowd still move. */
+function sealStatic(root: {
+  name?: string;
+  getChildMeshes?: (directDescendantsOnly?: boolean) => Mesh[];
+}): void {
+  const meshes = root.getChildMeshes?.(false) ?? [];
+  for (const mesh of meshes) {
+    let node: { name?: string; parent?: unknown } | null = mesh;
+    let skip = false;
+    while (node) {
+      if (node.name && /gantry|crowd/i.test(node.name)) {
+        skip = true;
+        break;
+      }
+      node = (node.parent as typeof node) ?? null;
+    }
+    if (skip || mesh.isDisposed()) continue;
+    mesh.freezeWorldMatrix();
+    mesh.refreshBoundingInfo(true);
+    mesh.doNotSyncBoundingInfo = true;
+    // AbstractMesh.CULLINGSTRATEGY_BOUNDINGSPHERE_ONLY
+    mesh.cullingStrategy = 1;
+  }
 }
 
 export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; onFarm?: (cell: string) => void } = {}): WalkHandle {
@@ -374,12 +408,15 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       Scene,
       UniversalCamera,
       HemisphericLight,
+      DirectionalLight,
+      ShadowGenerator,
       PointLight,
       Vector3,
       Color3,
       Color4,
       MeshBuilder,
       StandardMaterial,
+      Scene: SceneClass,
       Texture,
       VertexBuffer,
       VertexData,
@@ -396,23 +433,110 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       preserveDrawingBuffer: false,
       stencil: true,
       adaptToDeviceRatio: true,
+      powerPreference: "high-performance",
     });
-    capMobilePixelRatio(eng);
+    capPixelRatio(eng);
     engine = eng;
     const scene = new Scene(eng);
+    scene.skipPointerMovePicking = true;
     scene.gravity = new Vector3(0, -0.9, 0);
     scene.collisionsEnabled = true;
     scene.clearColor = new Color4(0.45, 0.62, 0.82, 1);
 
-    const light = new HemisphericLight("sky", new Vector3(0.3, 1, 0.2), scene);
-    light.intensity = 0.85;
+    const light = new HemisphericLight("sky", new Vector3(0.2, 1, 0.1), scene);
+    light.intensity = 0.35;
+    light.groundColor = new Color3(0.22, 0.18, 0.13);
     const interior = new PointLight("pod-light", new Vector3(0, 2.4, 0), scene);
     interior.intensity = 0.55;
-    interior.diffuse = new Color3(1, 0.95, 0.8);
+    interior.diffuse = new Color3(1, 0.92, 0.75);
+    // Sun moves with the clock. The shadow box follows the camera so the map
+    // stays sharp around whoever you're standing next to.
+    const sun = new DirectionalLight("sun", new Vector3(0.45, -1, 0.2), scene);
+    sun.position = new Vector3(-40, 80, -20);
+    sun.intensity = 1.05;
+    sun.autoUpdateExtends = false;
+    sun.autoCalcShadowZBounds = false;
+    const coarse =
+      typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+    const shadowRadius = layout === "habitat" ? 48 : 52;
+    sun.orthoLeft = -shadowRadius;
+    sun.orthoRight = shadowRadius;
+    sun.orthoTop = shadowRadius;
+    sun.orthoBottom = -shadowRadius;
+    const shadows = new ShadowGenerator(coarse ? 1024 : 2048, sun);
+    // One shadow pass. A blurred map is a second full pass over the towers.
+    shadows.usePercentageCloserFiltering = true;
+    shadows.filteringQuality = coarse
+      ? ShadowGenerator.QUALITY_LOW
+      : ShadowGenerator.QUALITY_MEDIUM;
+    shadows.setDarkness(0.5);
+    shadows.bias = 0.0018;
+    shadows.normalBias = 0.03;
+    const sunMat = new StandardMaterial("sun-disc", scene);
+    sunMat.disableLighting = true;
+    sunMat.emissiveColor = new Color3(1, 0.97, 0.9);
+    sunMat.fogEnabled = false;
+    sunMat.backFaceCulling = false;
+    const sunDisc = MeshBuilder.CreateDisc("sky-sun", { radius: 22, tessellation: 40 }, scene);
+    sunDisc.material = sunMat;
+    sunDisc.billboardMode = 7;
+    sunDisc.isPickable = false;
+    const haloMat = new StandardMaterial("sun-halo", scene);
+    haloMat.disableLighting = true;
+    haloMat.emissiveColor = new Color3(1, 0.78, 0.42);
+    haloMat.diffuseColor = new Color3(0, 0, 0);
+    haloMat.alpha = 0.22;
+    haloMat.fogEnabled = false;
+    haloMat.backFaceCulling = false;
+    haloMat.disableDepthWrite = true;
+    const sunHalo = MeshBuilder.CreateDisc(
+      "sky-sun-halo",
+      { radius: 58, tessellation: 32 },
+      scene,
+    );
+    sunHalo.material = haloMat;
+    sunHalo.billboardMode = 7;
+    sunHalo.isPickable = false;
+
+    const cloudMat = new StandardMaterial("cloud", scene);
+    cloudMat.diffuseColor = new Color3(0.96, 0.96, 0.97);
+    cloudMat.specularColor = new Color3(0.02, 0.02, 0.02);
+    cloudMat.emissiveColor = new Color3(0.06, 0.06, 0.07);
+    cloudMat.backFaceCulling = false;
+    const clouds = new TransformNode("sky-clouds", scene);
+    for (let i = 0; i < 9; i++) {
+      const puff = new TransformNode(`cloud-${i}`, scene);
+      puff.parent = clouds;
+      const ang = (i / 9) * Math.PI * 2 + 0.35;
+      const rad = 48 + (i % 3) * 32;
+      puff.position.set(Math.cos(ang) * rad, 58 + (i % 4) * 16, Math.sin(ang) * rad);
+      puff.rotation.y = ang * 1.7;
+      const blobs = 3 + (i % 2);
+      for (let k = 0; k < blobs; k++) {
+        const blob = MeshBuilder.CreateSphere(
+          `cloud-${i}-${k}`,
+          { diameter: 16 + (k % 3) * 7, segments: 8 },
+          scene,
+        );
+        blob.parent = puff;
+        blob.position.set((k - 1) * 9, (k % 2) * 2.2, ((k % 3) - 1) * 4);
+        blob.scaling.set(1.35, 0.38, 1);
+        blob.material = cloudMat;
+        blob.isPickable = false;
+      }
+    }
+
+    scene.fogMode = SceneClass.FOGMODE_EXP2;
+    scene.fogDensity = 0.0042;
+    scene.fogColor = new Color3(0.45, 0.62, 0.82);
+    const lat = cellOrigin(cell).lat;
+    let clockHours = 8.25;
+    let clockPaused = false;
 
     const groundMat = new StandardMaterial("ground", scene);
-    groundMat.diffuseColor = new Color3(0.55, 0.58, 0.5);
-    groundMat.specularColor = new Color3(0.04, 0.04, 0.04);
+    groundMat.diffuseColor = new Color3(0.5, 0.52, 0.42);
+    groundMat.specularColor = new Color3(0.02, 0.02, 0.02);
+    groundMat.specularPower = 8;
     if (patch.texture) {
       const tex = new Texture(patch.texture.toDataURL("image/jpeg", 0.82), scene);
       tex.wrapU = Texture.CLAMP_ADDRESSMODE;
@@ -448,7 +572,11 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       }
     }
     ground.refreshBoundingInfo();
+    ground.freezeWorldMatrix();
+    ground.doNotSyncBoundingInfo = true;
+    ground.cullingStrategy = 2;
     ground.material = groundMat;
+    ground.receiveShadows = true;
     ground.checkCollisions = false; // terrain is walkSurface
     for (const hid of outlineCells) {
       const ring = hexRingEnuRelative(hid, cell);
@@ -551,6 +679,7 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
         layout,
         agroYaw,
         layout === "habitat" ? cell : null,
+        layout === "stages" ? (settlement?.floors ?? 0) : 0,
       );
       // Live dig bridge at origin (visible after dig quest)
       if (
@@ -565,28 +694,34 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       return y;
     }
 
-    let liveDigCarved = false;
-    function applyLiveDigCarve(): void {
-      if (liveDigCarved) return;
-      liveDigCarved = true;
-      carveTerrainPit(
-        ground,
-        0,
-        0,
-        digDiam / 2,
-        digY,
-        digDepth,
-      );
+    let liveTower: {
+      dispose: (doNotRecurse?: boolean, disposeMaterialAndTextures?: boolean) => void;
+      getChildMeshes: (directDescendantsOnly?: boolean) => Mesh[];
+      isEnabled: () => boolean;
+    } | null = null;
+    let liveTowerFloors = -1;
+    let livePitOpen: boolean | null = null;
+    let bindShadowsFn: (() => void) | null = null;
+    function syncLivePit(open: boolean): void {
+      if (livePitOpen === open) return;
+      livePitOpen = open;
+      setTerrainPitFraction(ground, 0, 0, digDiam / 2, digY, digDepth, open ? 1 : 0);
     }
-
-    const riseStub = MeshBuilder.CreateCylinder(
-      "rise-stub",
-      { height: POD.floorH, diameter: 12, tessellation: 28 },
-      scene,
-    );
-    riseStub.material = markMat;
-    riseStub.position.set(0, originY + POD.floorH / 2, 0);
-    riseStub.isVisible = false;
+    function syncLiveTower(floors: number): void {
+      if (floors === liveTowerFloors && (floors < 1 || liveTower)) return;
+      liveTower?.dispose(false, true);
+      liveTower = null;
+      liveTowerFloors = floors;
+      if (floors < 1) {
+        bindShadowsFn?.();
+        return;
+      }
+      const root = new TransformNode("live-tower", scene);
+      root.position.set(0, originY + 0.04, 0);
+      buildLiveTower(scene, bab, root, floors);
+      liveTower = root;
+      bindShadowsFn?.();
+    }
 
     const marker = MeshBuilder.CreateTorus(
       "marker",
@@ -598,30 +733,27 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
 
     function syncVisuals(s: Settlement): void {
       if (layout === "habitat") {
-        // Finished tower owns the cell — hide dig / rise stubs that sit under it.
-        interior.intensity = 0.85;
+        // Finished tower owns the cell.
+        live.root.setEnabled(false);
         solarPreview.isVisible = false;
         digBerm.isVisible = false;
         digBeam.isVisible = false;
         digMark.isVisible = false;
         consoleBox.isVisible = false;
-        riseStub.isVisible = false;
         marker.isVisible = false;
         return;
       }
-      interior.intensity = s.power > 0 ? 1.05 : 0.45;
-      // Construction stages carry their own roofs. The live disc stays buried in the slope.
+      const towerUp = s.floors > 0;
+      // The grown tower brings its own column, solar and bridge.
+      live.root.setEnabled(!towerUp);
       solarPreview.isVisible = false;
-      digBerm.isVisible = s.water > 0;
-      digBeam.isVisible = s.water > 0;
-      if (s.water > 0) applyLiveDigCarve();
+      digBerm.isVisible = s.water > 0 && !towerUp;
+      digBeam.isVisible = s.water > 0 && !towerUp;
+      // Open shaft for the dig and the first floor. Later floors sit on filled ground.
+      syncLivePit(s.water > 0 && s.floors < 2);
+      syncLiveTower(s.floors);
       digMark.isVisible = currentQuest(s)?.id === "dig";
-      consoleBox.isVisible = true;
-      riseStub.isVisible = s.floors > 0;
-      if (s.floors > 0) {
-        riseStub.scaling.y = s.floors;
-        riseStub.position.y = originY + (POD.floorH * s.floors) / 2;
-      }
+      consoleBox.isVisible = !towerUp;
       const q = currentQuest(s);
       if (!q) {
         marker.isVisible = false;
@@ -678,9 +810,54 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
           EXCAVATE_DEPTH,
         );
       }
-      if (settlement && settlement.water > 0) applyLiveDigCarve();
     }
 
+    // Solid models cast, including trees and the neighbour hexes. Glass, the
+    // crowd, labels, grids and the sky do not. Hidden meshes are skipped by
+    // the shadow pass itself, so gantry parts cast once they appear.
+    const crownLights: InstanceType<typeof PointLight>[] = [];
+    const castsShadow = (name: string) =>
+      !/lbl-|crowd|glass|stream|marker|hex-|grid|cloud|sky-sun/.test(name.toLowerCase());
+    const receivesShadow = (name: string) =>
+      !/lbl-|glass|marker|hex-/.test(name.toLowerCase());
+    const bindShadows = (): void => {
+      const root = activeWalk?.strip;
+      if (!root) return;
+      const map = shadows.getShadowMap();
+      if (map?.renderList) map.renderList.length = 0;
+      let casterCount = 0;
+      const takeShadows = (node: {
+        getChildMeshes?: (directDescendantsOnly?: boolean) => Mesh[];
+      }): void => {
+        const meshes = node.getChildMeshes?.(false) ?? [];
+        for (const mesh of meshes) {
+          if (mesh.isDisposed() || !mesh.isEnabled() || mesh.getTotalVertices() <= 0) continue;
+          if (receivesShadow(mesh.name)) mesh.receiveShadows = true;
+          if (!castsShadow(mesh.name)) continue;
+          shadows.addShadowCaster(mesh, false);
+          casterCount += 1;
+        }
+      };
+      takeShadows(root);
+      if (layout !== "habitat") {
+        if (live.root.isEnabled()) takeShadows(live.root);
+        if (liveTower?.isEnabled()) takeShadows(liveTower);
+        for (const mesh of [digBerm, digBeam]) {
+          if (mesh.isDisposed()) continue;
+          mesh.receiveShadows = true;
+          shadows.addShadowCaster(mesh, false);
+          casterCount += 1;
+        }
+      }
+      bindShadowsFn = bindShadows;
+      crownLights.length = 0;
+      for (const node of scene.lights) {
+        if (node instanceof PointLight && node.name === "crown-light") crownLights.push(node);
+      }
+      sealStatic(root);
+      if (liveTower) sealStatic(liveTower);
+      console.info(`[day] shadow casters ${casterCount}`);
+    };
 
     // Human 1:1: adult eye ~1.65 m. Spawn outside the 15 m roof so 12 m ID reads.
     const spawnZ = 22; // outside 20 m OD
@@ -706,10 +883,66 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
     let lastFps = 0;
     let fpsAcc = 0;
     let flying = false;
+    const applyLook = (): void => {
+      const look = lightLook(lat, clockHours);
+      sun.direction.set(look.x, look.y, look.z);
+      sun.diffuse.set(look.sun.r, look.sun.g, look.sun.b);
+      sun.specular.set(look.sun.r, look.sun.g, look.sun.b);
+      sun.intensity = look.sun.intensity;
+      sun.shadowEnabled = look.shadows;
+      scene.clearColor.set(look.sky.r, look.sky.g, look.sky.b, 1);
+      scene.fogColor.set(look.sky.r, look.sky.g, look.sky.b);
+      scene.fogDensity = look.fogDensity;
+      light.intensity = look.hemi;
+      light.diffuse.set(0.72 + 0.22 * look.day, 0.78 + 0.16 * look.day, 0.9);
+      light.groundColor.set(0.2 + 0.04 * look.day, 0.16, 0.11);
+      light.direction.set(-look.x, Math.max(0.4, -look.y), -look.z);
+      const livedIn = layout === "habitat" || (settlement?.power ?? 0) > 0;
+      interior.intensity = (livedIn ? 0.4 : 0.18) + look.night * (livedIn ? 1.2 : 0.4);
+      // The top-floor lamp matches the sun, then goes off at night. Glass stays clear.
+      const outside = look.day;
+      for (const lamp of crownLights) {
+        lamp.diffuse.set(look.sun.r, look.sun.g, look.sun.b);
+        lamp.specular.set(look.sun.r * 0.25, look.sun.g * 0.25, look.sun.b * 0.25);
+        lamp.intensity = 0.7 * outside;
+        lamp.setEnabled(outside > 0.04);
+      }
+      const sv = sunVector(lat, clockHours);
+      const far = 420;
+      const above = sv.up > 0.012;
+      sunDisc.position.set(
+        camera.position.x + sv.east * far,
+        camera.position.y + sv.up * far,
+        camera.position.z + sv.north * far,
+      );
+      sunDisc.isVisible = above;
+      sunHalo.position.set(
+        camera.position.x + sv.east * (far - 6),
+        camera.position.y + sv.up * (far - 6),
+        camera.position.z + sv.north * (far - 6),
+      );
+      sunHalo.isVisible = above;
+      sunMat.emissiveColor.set(look.sun.r, look.sun.g * 0.98, look.sun.b * 0.92);
+      haloMat.emissiveColor.set(1, 0.62 + 0.28 * (1 - look.warmth), 0.28);
+      haloMat.alpha = above ? 0.12 + 0.28 * look.warmth : 0;
+      clouds.rotation.y += scene.getEngine().getDeltaTime() * 0.000004;
+      const dist = 110;
+      const focusY = camera.position.y - 5;
+      sun.position.set(
+        camera.position.x - look.x * dist,
+        focusY - look.y * dist,
+        camera.position.z - look.z * dist,
+      );
+      sun.shadowMinZ = Math.max(1, dist - shadowRadius - 16);
+      sun.shadowMaxZ = dist + shadowRadius + 48;
+    };
+    applyLook();
+
     const syncHud = (fps?: number): void => {
       if (fps !== undefined) lastFps = fps;
       const mode = flying ? "Fly" : modeLabel;
-      label.textContent = `${mode} · ${cell} · ${lastFps} fps`;
+      const paused = clockPaused ? " paused" : "";
+      label.textContent = `${mode} · ${formatClock(clockHours)}${paused} · ${cell} · ${lastFps} fps`;
     };
     camera.checkCollisions = false;
     camera.applyGravity = false;
@@ -741,7 +974,9 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       ground,
       strip,
       camera,
+      bindShadows,
     };
+    bindShadows();
     writeCam(cell, layout, camera);
     syncHud();
 
@@ -863,6 +1098,11 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       }
       // A focused button keeps Space/Enter for itself.
       if (t instanceof HTMLButtonElement && e.code === "Space") return;
+      if (e.type === "keydown" && !e.repeat) {
+        if (e.code === "BracketLeft") clockHours = wrapHours(clockHours - 1);
+        else if (e.code === "BracketRight") clockHours = wrapHours(clockHours + 1);
+        else if (e.code === "KeyP") clockPaused = !clockPaused;
+      }
       noteKey(e.code || "", e.key || "", e.type === "keydown");
       // Prevent page scroll / browser bind for movement keys only
       if (
@@ -899,6 +1139,8 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
 
     scene.registerBeforeRender(() => {
       const dt = Math.min(0.05, eng.getDeltaTime() / 1000);
+      if (!clockPaused) clockHours = wrapHours(clockHours + (dt * 24) / DAY_SECONDS);
+      applyLook();
       camSaveAcc += dt;
       if (camSaveAcc >= 1) {
         camSaveAcc = 0;
