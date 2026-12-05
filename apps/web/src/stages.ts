@@ -10,6 +10,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Plane } from "@babylonjs/core/Maths/math.plane";
 import {
   cellCenterEnu,
   habitatClusterCells,
@@ -615,7 +616,8 @@ function buildExcavateStage(
 /**
  * Last stage: set out the ring, pitch the roof, dig and berm, pour the column,
  * slip the basement, then each floor as beams, rings, slab and a wall with
- * storey joints and window bays. The finished shell holds, then the loop repeats.
+ * storey joints, its door and window openings left open. The finished shell
+ * holds, then the loop repeats.
  */
 const GANTRY_FLOORS = 3;
 /** Build runs to ~71.5s; the rest is the finished shell sitting in the light. */
@@ -814,12 +816,52 @@ function buildGantryStage(
     n.dispose();
     return r;
   };
-  const slipWall = kitMesh("gantry_kit", "Slip wall", "slip-wall", () =>
-    csgRing("slip-wall", wallFullH, shellOuterD, wallFullH + 0.4, shellInnerD, m.facade),
+  // The rough shell goes up with its window and door openings already cut,
+  // the same layout the finished floors get (facadeCuts), so nothing is walled
+  // in and punched later. One merged mesh; the slip form reveals it with a clip
+  // plane on its own material, so the openings never stretch while it rises.
+  const shellR = OUTER_R - OUTER_WALL_T / 2;
+  const shellOpenings: WallOpening[] = [];
+  for (let i = 0; i < GANTRY_FLOORS; i++) {
+    for (const e of facadeCuts(i, shellR)) {
+      shellOpenings.push({
+        a0: e.cut.a0,
+        a1: e.cut.a1,
+        h0: i * FH + e.cut.h0,
+        h1: i * FH + e.cut.h1,
+      });
+    }
+  }
+  const slipMat = m.facade.clone("slip-facade");
+  const slipClip = new Plane(0, 1, 0, -1e4);
+  slipMat.clipPlane = slipClip;
+  const shellPanels = buildPunchedCylinderWall(
+    scene,
+    bab,
+    parent,
+    slipMat,
+    "slip-panel",
+    shellR,
+    wallBottom,
+    GANTRY_FLOORS * FH,
+    OUTER_WALL_T,
+    shellOpenings,
   );
-  slipWall.material = m.facade;
+  // Panels sit in the stage's local space; merge unparented, then hang the result on the stage.
+  for (const p of shellPanels) p.parent = null;
+  const slipWall = Mesh.MergeMeshes(shellPanels, true, true) as Mesh;
+  slipWall.name = "slip-wall";
+  slipWall.material = slipMat;
   slipWall.parent = parent;
   slipWall.isVisible = false;
+  slipWall.isPickable = false;
+  slipWall.checkCollisions = false;
+  let slipTop = wallBottom;
+  /** Wall height shown, as a fraction of the full shell (0 hides it). */
+  const setSlip = (t: number): void => {
+    slipWall.isVisible = t > 0.02;
+    slipTop = wallBottom + wallFullH * Math.min(1, Math.max(0, t));
+  };
 
   const formH = 1.15;
   const slipForm = kitMesh("gantry_kit", "Slip form", "slip-form", () =>
@@ -972,7 +1014,7 @@ function buildGantryStage(
     heaps.push(heap);
   }
 
-  // Storey joints and window bays so the slip wall finishes as a building.
+  // Storey joints so the slip wall finishes as a building.
   const jointMat = new StandardMaterial("storey-joint", scene);
   jointMat.diffuseColor = new Color3(0.55, 0.52, 0.46);
   jointMat.specularColor = new Color3(0.04, 0.04, 0.04);
@@ -989,27 +1031,6 @@ function buildGantryStage(
     joint.isVisible = false;
     joints.push(joint);
   }
-  const bays: { mesh: import("@babylonjs/core").Mesh; sill: number }[] = [];
-  for (let i = 0; i < GANTRY_FLOORS; i++) {
-    const sill = i * FH + 1.05;
-    for (let k = 0; k < 4; k++) {
-      const ang = Math.PI / 4 + (k / 4) * Math.PI * 2;
-      const bay = MeshBuilder.CreateBox(
-        `glass-bay-${i}-${k}`,
-        { width: 1.25, height: 1.4, depth: 0.28 },
-        scene,
-      );
-      bay.material = m.glass;
-      bay.parent = parent;
-      const r = OUTER_R - OUTER_WALL_T / 2;
-      bay.position.set(Math.cos(ang) * r, sill + 0.7, Math.sin(ang) * r);
-      // Yaw so the thin axis points out from the centre.
-      bay.rotation.y = Math.PI / 2 - ang;
-      bay.isVisible = false;
-      bays.push({ mesh: bay, sill });
-    }
-  }
-
   // Hoist line. Cylinder is 1 m along Y; rotation.z aims that axis in the gantry XY plane.
   const cable = MeshBuilder.CreateCylinder(
     "gantry-cable",
@@ -1081,7 +1102,7 @@ function buildGantryStage(
 
     if (t < digEnd) {
       for (let i = 0; i < GANTRY_FLOORS; i++) hideFloor(i);
-      setGrowY(slipWall, wallBottom, wallFullH, 0);
+      setSlip(0);
       slipForm.isVisible = false;
       container.isVisible = true;
       container.position.y = pitBottom + POD.length / 2;
@@ -1134,7 +1155,7 @@ function buildGantryStage(
       }
     } else if (t < colEnd) {
       for (let i = 0; i < GANTRY_FLOORS; i++) hideFloor(i);
-      setGrowY(slipWall, wallBottom, wallFullH, 0);
+      setSlip(0);
       slipForm.isVisible = false;
       setGrowY(baseWall, pitBottom, baseH, 0);
       baseForm.isVisible = false;
@@ -1153,7 +1174,7 @@ function buildGantryStage(
       trolleyX = 1.4;
     } else if (t < colEnd + 8) {
       for (let i = 0; i < GANTRY_FLOORS; i++) hideFloor(i);
-      setGrowY(slipWall, wallBottom, wallFullH, 0);
+      setSlip(0);
       slipForm.isVisible = false;
       container.isVisible = true;
       container.position.y = pitBottom + POD.length / 2;
@@ -1280,10 +1301,10 @@ function buildGantryStage(
       const wallTop = startTop + (endTop - startTop) * wallU;
       detailWallTop = wallTop;
       if (wallTop <= wallBottom + 0.02) {
-        setGrowY(slipWall, wallBottom, wallFullH, 0);
+        setSlip(0);
         slipForm.isVisible = false;
       } else {
-        setGrowY(slipWall, wallBottom, wallFullH, (wallTop - wallBottom) / wallFullH);
+        setSlip((wallTop - wallBottom) / wallFullH);
         slipForm.isVisible = true;
         slipForm.position.y = wallTop + formH / 2 - 0.1;
         if (wallU > 0) carriageY = wallTop + formH + 0.35;
@@ -1311,7 +1332,8 @@ function buildGantryStage(
       heap.position.y = 0.15 + 0.45 * bermT;
     }
     for (const joint of joints) joint.isVisible = detailWallTop >= joint.position.y - 0.05;
-    for (const bay of bays) bay.mesh.isVisible = detailWallTop >= bay.sill + 1.35;
+    // Reveal the shell up to the slip form's top (world-space clip plane).
+    slipClip.d = -(parent.getAbsolutePosition().y + slipTop);
     if (gantry.isEnabled()) {
       const ax = trolleyX;
       const ay = 0.22;
@@ -1400,8 +1422,8 @@ function placeArcPanel(
   h1: number,
   depth: number,
   collide: boolean,
-): void {
-  if (angB <= angA + 0.008) return;
+): Mesh | null {
+  if (angB <= angA + 0.008) return null;
   const { MeshBuilder } = bab;
   const mid = (angA + angB) / 2;
   const chord = 2 * r * Math.sin((angB - angA) / 2);
@@ -1418,6 +1440,7 @@ function placeArcPanel(
   panel.rotation.y = -mid + Math.PI / 2;
   if (collide) markWall(panel);
   else panel.checkCollisions = false;
+  return panel;
 }
 
 /** Angular half-width for a chord of length `w` on radius `r`. */
@@ -1597,8 +1620,12 @@ function buildPunchedCylinderWall(
   depth: number,
   openings: WallOpening[],
   ceilAt?: (x: number, z: number) => number,
-): void {
+): Mesh[] {
   const segs = WALL_SEGS;
+  const panels: Mesh[] = [];
+  const add = (p: Mesh | null): void => {
+    if (p) panels.push(p);
+  };
   for (let i = 0; i < segs; i++) {
     const a0 = (i / segs) * Math.PI * 2;
     const a1 = ((i + 1) / segs) * Math.PI * 2;
@@ -1631,20 +1658,21 @@ function buildPunchedCylinderWall(
     let band = 0;
     for (const c of merged) {
       if (c.h0 > cursor + 0.04) {
-        placeArcPanel(
+        add(placeArcPanel(
           scene, bab, parent, `${name}-${i}-${band++}`, material,
           wallR, a0, a1, yBottom, cursor, c.h0, depth, true,
-        );
+        ));
       }
       cursor = Math.max(cursor, c.h1);
     }
     if (H > cursor + 0.04) {
-      placeArcPanel(
+      add(placeArcPanel(
         scene, bab, parent, `${name}-${i}-${band}`, material,
         wallR, a0, a1, yBottom, cursor, H, depth, true,
-      );
+      ));
     }
   }
+  return panels;
 }
 
 
@@ -2324,6 +2352,128 @@ function angNormDiff(a: number, b: number): number {
   return Math.atan2(Math.sin(a - b), Math.cos(a - b));
 }
 
+type RoomDef = {
+  a0: number;
+  a1: number;
+  slices: 1 | 2;
+  kind: "large" | "small";
+  role: "living" | "bedroom" | "small";
+};
+
+/** Room wedges of one floor (bedroom left of living, four smalls). Depends on yaw only. */
+function floorRooms(yaw: number): {
+  rooms: RoomDef[];
+  bedA0: number;
+  bedA1: number;
+  bedAmid: number;
+  innerA0: number;
+  innerA1: number;
+  firstSmallA0: number;
+  lastSmallA1: number;
+} {
+  const coreR = CORE_D / 2;
+  const innerR = INNER_WALL_D / 2;
+  const outerR = OUTER_WALL_D / 2;
+  const slice = Math.PI / 4;
+  const bedA0 = -Math.PI / 4 + yaw;
+  const bedA1 = Math.PI / 4 + yaw;
+  const bedAmid = yaw; // bedroom mid (baseline +X)
+  const innerA0 = tangentInnerAng(bedA0, bedAmid, coreR, innerR, outerR);
+  const innerA1 = tangentInnerAng(bedA1, bedAmid, coreR, innerR, outerR);
+  // Four smalls, 45° each, packed so last small's far edge meets the a0 tangent at innerR
+  // (clockwise of the old 315° end). Living fills bedA1 → first small.
+  const smallW = slice;
+  let firstSmallA0 = innerA0 - 4 * smallW;
+  if (firstSmallA0 < bedA1) firstSmallA0 += Math.PI * 2; // keep CCW living span
+  const lastSmallA1 = firstSmallA0 + 4 * smallW;
+  const rooms: RoomDef[] = [
+    { a0: bedA0, a1: bedA1, slices: 2, kind: "large", role: "bedroom" },
+    { a0: bedA1, a1: firstSmallA0, slices: 2, kind: "large", role: "living" },
+  ];
+  for (let k = 0; k < 4; k++) {
+    const a0 = firstSmallA0 + k * smallW;
+    rooms.push({ a0, a1: a0 + smallW, slices: 1, kind: "small", role: "small" });
+  }
+  return { rooms, bedA0, bedA1, bedAmid, innerA0, innerA1, firstSmallA0, lastSmallA1 };
+}
+
+type FacadeCut = {
+  room: number;
+  kind: "main" | "door" | "win";
+  /** Heights are relative to the floor's interior level. */
+  cut: WallOpening;
+};
+
+/**
+ * Every door and window opening of one floor's outer facade, as angular spans
+ * and heights. `r` only sets how wide a metre is in angle, so the same layout
+ * can be cut into a wall of another radius (the gantry's rough shell).
+ * The finished floor and the rough build both use this.
+ */
+function facadeCuts(
+  floorIndex: number,
+  r: number,
+  y0 = 0,
+  ceilAt?: (x: number, z: number) => number,
+): FacadeCut[] {
+  const yaw = floorYaw(floorIndex);
+  const mainAng = Math.PI / 2 + yaw;
+  const { rooms } = floorRooms(yaw);
+  const out: FacadeCut[] = [];
+  for (let i = 0; i < rooms.length; i++) {
+    const room = rooms[i]!;
+    const isLiving = room.role === "living";
+    const isBedroom = room.role === "bedroom";
+    const nWin = isLiving || isBedroom ? 3 : 2;
+    const slots = equalFacadeMids(room.a0, room.a1, nWin + 1);
+    const preferDoor = isLiving ? mainAng : (room.a0 + room.a1) / 2;
+    let doorIdx = 0;
+    let best = Infinity;
+    for (let s = 0; s < slots.length; s++) {
+      const d = Math.abs(angNormDiff(slots[s]!, preferDoor));
+      if (d < best) {
+        best = d;
+        doorIdx = s;
+      }
+    }
+    const doorMid = slots[doorIdx]!;
+    if (isLiving) {
+      out.push({
+        room: i,
+        kind: "main",
+        cut: makeDoorCut(r, mainAng, DOOR_WIDTH_DOUBLE, DOOR_HEIGHT),
+      });
+    } else {
+      out.push({
+        room: i,
+        kind: "door",
+        cut: makeDoorCut(r, doorMid, DOOR_WIDTH, DOOR_HEIGHT),
+      });
+    }
+    for (let s = 0; s < slots.length; s++) {
+      if (s === doorIdx) continue;
+      let slot = slots[s]!;
+      // Don't overlap living main door cut
+      if (isLiving && Math.abs(angNormDiff(slot, mainAng)) < angHalf(r, DOOR_WIDTH_DOUBLE) + 0.05) {
+        slot = mainAng + (angNormDiff(slot, mainAng) >= 0 ? 1 : -1) * (angHalf(r, DOOR_WIDTH_DOUBLE) + 0.14);
+      }
+      const sill = WINDOW_SILL;
+      let head = WINDOW_SILL + WINDOW_HEIGHT;
+      if (ceilAt) {
+        const clear = ceilAt(Math.cos(slot) * r, Math.sin(slot) * r) - y0;
+        if (clear < 1.2) continue; // pitched roof too low — skip
+        if (clear < head + 0.08) head = Math.max(sill + 0.5, clear - 0.08);
+      }
+      out.push({
+        room: i,
+        kind: "win",
+        cut: makeWindowCut(r, slot, WINDOW_WIDTH, sill, head - sill),
+      });
+    }
+  }
+  return out;
+}
+
 type FloorInteriorOpts = {
   /** When set (top floor), demising / core / outer shell rise to this ceiling. */
   ceilingAt?: (x: number, z: number) => number;
@@ -2410,34 +2560,15 @@ function buildFloorInterior(
   );
 
   // --- Walk-in: bedroom left of living; living door at mainAng; topology locked + yaw ---
-  const slice = Math.PI / 4;
-  type RoomDef = {
-    a0: number;
-    a1: number;
-    slices: 1 | 2;
-    kind: "large" | "small";
-    role: "living" | "bedroom" | "small";
-  };
-  const bedA0 = -Math.PI / 4 + yaw;
-  const bedA1 = Math.PI / 4 + yaw;
-  const bedAmid = yaw; // bedroom mid (baseline +X)
-  const innerA0 = tangentInnerAng(bedA0, bedAmid, coreR, innerR, outerR);
-  const innerA1 = tangentInnerAng(bedA1, bedAmid, coreR, innerR, outerR);
-  // Four smalls, 45° each, packed so last small's far edge meets the a0 tangent at innerR
-  // (clockwise of the old 315° end). Living fills bedA1 → first small.
-  const smallW = slice;
-  // Pack four smalls ending at the a0-tangent inner crossing (clockwise of old 315°).
-  let firstSmallA0 = innerA0 - 4 * smallW;
-  if (firstSmallA0 < bedA1) firstSmallA0 += Math.PI * 2; // keep CCW living span
-  const lastSmallA1 = firstSmallA0 + 4 * smallW;
-  const rooms: RoomDef[] = [
-    { a0: bedA0, a1: bedA1, slices: 2, kind: "large", role: "bedroom" },
-    { a0: bedA1, a1: firstSmallA0, slices: 2, kind: "large", role: "living" },
-  ];
-  for (let k = 0; k < 4; k++) {
-    const a0 = firstSmallA0 + k * smallW;
-    rooms.push({ a0, a1: a0 + smallW, slices: 1, kind: "small", role: "small" });
-  }
+  const {
+    rooms,
+    bedAmid,
+    innerA0,
+    innerA1,
+    firstSmallA0,
+    lastSmallA1,
+  } = floorRooms(yaw);
+  const cuts = facadeCuts(floorIndex, outerR, y0, ceilAt);
   const bedroom = rooms[0]!;
   const corridorOpenings: WallOpening[] = [];
   const facadeOpenings: WallOpening[] = [];
@@ -2528,57 +2659,26 @@ function buildFloorInterior(
     }
 
     {
-      const nWin = isLiving || isBedroom ? 3 : 2;
-      const slots = equalFacadeMids(room.a0, room.a1, nWin + 1);
-      const preferDoor = isLiving ? mainAng : (room.a0 + room.a1) / 2;
-      let doorIdx = 0;
-      let best = Infinity;
-      for (let s = 0; s < slots.length; s++) {
-        const d = Math.abs(angNormDiff(slots[s]!, preferDoor));
-        if (d < best) {
-          best = d;
-          doorIdx = s;
-        }
-      }
-      const doorMid = slots[doorIdx]!;
-      if (isLiving) {
-        const mainCut = makeDoorCut(outerR, mainAng, DOOR_WIDTH_DOUBLE, DOOR_HEIGHT);
-        buildDoubleHingedDoor(
-          scene, bab, parent, m, `main-door-${floorIndex}`,
-          outerR, mainCut.a0, mainCut.a1, y0, mainCut.h1, wallDepth, OPEN_FACADE, m.wall,
-        );
-        facadeOpenings.push(mainCut);
-      } else {
-        const balcCut = makeDoorCut(outerR, doorMid, DOOR_WIDTH, doorH);
-        buildHingedDoor(
-          scene, bab, parent, m, `balc-door-${floorIndex}-${i}`,
-          outerR, balcCut.a0, balcCut.a1, y0, balcCut.h1, wallDepth, OPEN_FACADE, m.wall,
-        );
-        facadeOpenings.push(balcCut);
-      }
       let wi = 0;
-      for (let s = 0; s < slots.length; s++) {
-        if (s === doorIdx) continue;
-        let slot = slots[s]!;
-        // Don't overlap living main door cut
-        if (isLiving && Math.abs(angNormDiff(slot, mainAng)) < angHalf(outerR, DOOR_WIDTH_DOUBLE) + 0.05) {
-          slot = mainAng + (angNormDiff(slot, mainAng) >= 0 ? 1 : -1) * (angHalf(outerR, DOOR_WIDTH_DOUBLE) + 0.14);
+      for (const e of cuts) {
+        if (e.room !== i) continue;
+        if (e.kind === "main") {
+          buildDoubleHingedDoor(
+            scene, bab, parent, m, `main-door-${floorIndex}`,
+            outerR, e.cut.a0, e.cut.a1, y0, e.cut.h1, wallDepth, OPEN_FACADE, m.wall,
+          );
+        } else if (e.kind === "door") {
+          buildHingedDoor(
+            scene, bab, parent, m, `balc-door-${floorIndex}-${i}`,
+            outerR, e.cut.a0, e.cut.a1, y0, e.cut.h1, wallDepth, OPEN_FACADE, m.wall,
+          );
+        } else {
+          buildFacadeWindow(
+            scene, bab, parent, m, `win-${floorIndex}-${i}-${wi++}`,
+            outerR, e.cut.a0, e.cut.a1, y0, e.cut.h0, e.cut.h1, wallDepth,
+          );
         }
-        let sill = WINDOW_SILL;
-        let head = WINDOW_SILL + WINDOW_HEIGHT;
-        if (ceilAt) {
-          const wx = Math.cos(slot) * outerR;
-          const wz = Math.sin(slot) * outerR;
-          const clear = ceilAt(wx, wz) - y0;
-          if (clear < 1.2) continue; // pitched roof too low — skip
-          if (clear < head + 0.08) head = Math.max(sill + 0.5, clear - 0.08);
-        }
-        const cut = makeWindowCut(outerR, slot, WINDOW_WIDTH, sill, head - sill);
-        buildFacadeWindow(
-          scene, bab, parent, m, `win-${floorIndex}-${i}-${wi++}`,
-          outerR, cut.a0, cut.a1, y0, cut.h0, cut.h1, wallDepth,
-        );
-        facadeOpenings.push(cut);
+        facadeOpenings.push(e.cut);
       }
     }
 
