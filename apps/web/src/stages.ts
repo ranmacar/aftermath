@@ -159,9 +159,12 @@ function mats(scene: Scene, bab: Bab) {
   out.glass.transparencyMode = 2;
   out.glass.backFaceCulling = false;
   out.glass.specularColor = new Color3(0.65, 0.7, 0.75);
+  // Same plaster, drawn from both sides, for hand-built patches whose winding is not guaranteed.
+  const floorTwoSided = out.floor.clone("st-floor-2s");
+  floorTwoSided.backFaceCulling = false;
   // Leave these unfrozen. A frozen material skips the shadow-depth compile,
   // so the mesh is in the caster list and still draws no shadow.
-  return out;
+  return { ...out, floorTwoSided };
 }
 
 function addLabel(
@@ -2897,6 +2900,190 @@ function createAnnularSectorMesh(
   return mesh;
 }
 
+/** Ramp from the bridge end down into the terrain (m along +Z, m of drop below deck top). */
+export const ENTRY_RAMP_LEN = 2.2;
+const ENTRY_RAMP_DROP = 0.8;
+
+/** Deck height (above stage grade) of the entry ramp at `lz`, or null off the ramp. */
+export function entryRampY(lx: number, lz: number): number | null {
+  const z0 = OUTER_R + BRIDGE_OUTER_EXTRA;
+  if (Math.abs(lx) > BRIDGE_HALF_WIDTH + 0.05 || lz < z0 || lz > z0 + ENTRY_RAMP_LEN) return null;
+  return BRIDGE_DECK_TOP - (ENTRY_RAMP_DROP * (lz - z0)) / ENTRY_RAMP_LEN;
+}
+
+/** Flat-shaded prism: the (z,y) profile extruded across x in [-hw, hw]. */
+function buildProfilePrism(
+  scene: Scene,
+  name: string,
+  profile: [number, number][],
+  hw: number,
+): Mesh {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], d: number[]) => {
+    const base = positions.length / 3;
+    positions.push(...a, ...b, ...c, ...d);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  const n = profile.length;
+  for (let i = 0; i < n; i++) {
+    const [z0, y0] = profile[i]!;
+    const [z1, y1] = profile[(i + 1) % n]!;
+    quad([-hw, y0, z0], [-hw, y1, z1], [hw, y1, z1], [hw, y0, z0]);
+  }
+  // End caps (fan; profile is convex).
+  for (const [x, flip] of [
+    [-hw, true],
+    [hw, false],
+  ] as const) {
+    const base = positions.length / 3;
+    for (const [z, y] of profile) positions.push(x, y, z);
+    for (let i = 1; i < n - 1; i++) {
+      if (flip) indices.push(base, base + i, base + i + 1);
+      else indices.push(base, base + i + 1, base + i);
+    }
+  }
+  const normals: number[] = [];
+  VertexData.ComputeNormals(positions, indices, normals);
+  const vd = new VertexData();
+  vd.positions = positions;
+  vd.indices = indices;
+  vd.normals = normals;
+  const mesh = new Mesh(name, scene);
+  vd.applyToMesh(mesh);
+  return mesh;
+}
+
+/** Flat-shaded annular sector from y=0 to `top`, explicit normals, safe to draw two-sided. */
+function buildSectorSlab(
+  scene: Scene,
+  name: string,
+  rIn: number,
+  rOut: number,
+  ang0: number,
+  ang1: number,
+  top: number,
+  segments: number,
+): Mesh {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  const quad = (pts: number[][], n: number[]) => {
+    const base = positions.length / 3;
+    for (const p of pts) {
+      positions.push(...p);
+      normals.push(...n);
+    }
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  const pt = (r: number, a: number, y: number) => [Math.cos(a) * r, y, Math.sin(a) * r];
+  for (let i = 0; i < segments; i++) {
+    const a = ang0 + ((ang1 - ang0) * i) / segments;
+    const b = ang0 + ((ang1 - ang0) * (i + 1)) / segments;
+    const mid = (a + b) / 2;
+    quad([pt(rIn, a, top), pt(rOut, a, top), pt(rOut, b, top), pt(rIn, b, top)], [0, 1, 0]);
+    quad(
+      [pt(rOut, a, 0), pt(rOut, b, 0), pt(rOut, b, top), pt(rOut, a, top)],
+      [Math.cos(mid), 0, Math.sin(mid)],
+    );
+  }
+  const n0 = [Math.sin(ang0), 0, -Math.cos(ang0)];
+  quad([pt(rIn, ang0, 0), pt(rOut, ang0, 0), pt(rOut, ang0, top), pt(rIn, ang0, top)], n0);
+  const n1 = [-Math.sin(ang1), 0, Math.cos(ang1)];
+  quad([pt(rIn, ang1, 0), pt(rOut, ang1, 0), pt(rOut, ang1, top), pt(rIn, ang1, top)], n1);
+  const vd = new VertexData();
+  vd.positions = positions;
+  vd.normals = normals;
+  vd.indices = indices;
+  const mesh = new Mesh(name, scene);
+  vd.applyToMesh(mesh);
+  return mesh;
+}
+
+/**
+ * Finishing touches that make the ground-floor entrance read as one:
+ * a sill under the double door, a top rail joining the bridge posts, and a ramp
+ * from the bridge end into the terrain. With CAD towers (baked, with a stair cut
+ * in the ground slab) the unused cut is also filled; procedural slabs skip it.
+ */
+function buildEntrancePolish(
+  scene: Scene,
+  bab: Bab,
+  parent: TransformNode,
+  m: ReturnType<typeof mats>,
+  plugNotch: boolean,
+): void {
+  const { MeshBuilder } = bab;
+  const add = (mesh: Mesh): Mesh => {
+    mesh.parent = parent;
+    mesh.isPickable = false;
+    markWalkSurface(mesh);
+    return mesh;
+  };
+
+  if (plugNotch) {
+    const mainAng = Math.PI / 2 + floorYaw(0);
+    const mid = mainAng - gateHalfAng() - STAIR_CUT_HALF;
+    const eps = 0.004;
+    const top = SLAB_H;
+    const plug = buildSectorSlab(
+      scene,
+      "entry-notch-fill",
+      STAIR_R - TREAD_RADIAL / 2 - eps,
+      STAIR_R + TREAD_RADIAL / 2,
+      mid - STAIR_CUT_HALF - eps,
+      mid + STAIR_CUT_HALF + eps,
+      top,
+      16,
+    );
+    plug.material = m.floorTwoSided;
+    add(plug);
+  }
+
+  // Sill through the wall under the double door, flush with the bridge deck.
+  const sillD = 0.7;
+  const sill = MeshBuilder.CreateBox(
+    "entry-sill",
+    { width: DOOR_WIDTH_DOUBLE + 0.12, height: BRIDGE_DECK_TOP + 0.005, depth: sillD },
+    scene,
+  );
+  sill.material = m.floor;
+  sill.position.set(0, (BRIDGE_DECK_TOP + 0.005) / 2, INNER_R - 0.05 - 0.1 + sillD / 2 - 0.05);
+  add(sill);
+
+  // Top rail along each side of the bridge, resting on the existing posts.
+  const innerZ = INNER_R - 0.05;
+  const outerZ = OUTER_R + BRIDGE_OUTER_EXTRA;
+  const railY = BRIDGE_DECK_TOP + 0.4 + 0.475 + 0.02;
+  const postsStart = innerZ + (outerZ - innerZ) * 0.1;
+  const postsEnd = innerZ + (outerZ - innerZ) * 0.9;
+  for (const side of [-1, 1]) {
+    const rail = MeshBuilder.CreateBox(
+      `entry-rail-${side}`,
+      { width: 0.09, height: 0.06, depth: postsEnd - postsStart + 0.08 },
+      scene,
+    );
+    rail.material = m.wood;
+    rail.position.set(side * (BRIDGE_HALF_WIDTH - 0.08), railY, (postsStart + postsEnd) / 2);
+    add(rail);
+  }
+
+  // Ramp from the bridge end into the ground.
+  const ramp = buildProfilePrism(
+    scene,
+    "entry-ramp",
+    [
+      [outerZ - 0.05, BRIDGE_DECK_TOP],
+      [outerZ + ENTRY_RAMP_LEN, BRIDGE_DECK_TOP - ENTRY_RAMP_DROP],
+      [outerZ + ENTRY_RAMP_LEN, BRIDGE_DECK_TOP - ENTRY_RAMP_DROP - 0.4],
+      [outerZ - 0.05, BRIDGE_DECK_TOP - 0.5],
+    ],
+    BRIDGE_HALF_WIDTH,
+  );
+  ramp.material = m.wood;
+  add(ramp);
+}
+
 /** Floor slab: one OUTER_R disc with elevator core + stair-width opening left of door. */
 function buildFloorSlab(
   scene: Scene,
@@ -2959,10 +3146,10 @@ function buildFloorSlab(
   elev.computeWorldMatrix(true);
   stairCut.computeWorldMatrix(true);
 
-  const result = CSG.FromMesh(disc, true)
-    .subtract(CSG.FromMesh(elev, true))
-    .subtract(CSG.FromMesh(stairCut, true))
-    .toMesh(name, m.floor, scene);
+  // The ground slab has no flight arriving from below, so it gets no stair cut.
+  let cut = CSG.FromMesh(disc, true).subtract(CSG.FromMesh(elev, true));
+  if (floorIndex > 0) cut = cut.subtract(CSG.FromMesh(stairCut, true));
+  const result = cut.toMesh(name, m.floor, scene);
 
   disc.dispose();
   elev.dispose();
@@ -3561,6 +3748,7 @@ function buildRiseStage(
 ): void {
   const cad = buildRiseStageFromCad(scene, bab, parent, m, floors, false);
   if (!cad) buildProceduralRise(scene, bab, parent, m, floors);
+  buildEntrancePolish(scene, bab, parent, m, cad);
   // CAD crowns exist for 1, 3 and 7 floors; other CAD stacks end on a mid floor.
   const capped = cad && floors !== 1 && floors !== 3 && floors !== 7;
   addAtrium(scene, bab, parent, m, floors, interiorLamp, capped ? "cap" : "full");
@@ -3759,6 +3947,11 @@ export function walkSurfaceY(
       decks.push(gy + BRIDGE_DECK_TOP);
     }
 
+    if (!isExcavate && floors >= 1) {
+      const ramp = entryRampY(lx, lz);
+      if (ramp !== null) decks.push(gy + ramp);
+    }
+
     // Door sill / threshold through floor-0 +Z wall (yaw 0) — grades bridge to landing
     if (
       floors >= 1 &&
@@ -3788,7 +3981,7 @@ export function walkSurfaceY(
           const inCutRad =
             r >= STAIR_R - TREAD_RADIAL / 2 - 0.08 &&
             r <= STAIR_R + TREAD_RADIAL / 2 + 0.08;
-          if (inCutAng && inCutRad) continue;
+          if (i > 0 && inCutAng && inCutRad) continue;
           // Skip departure-floor slab on flight tread band (treads own the ring)
           if (
             i < floors - 1 &&
