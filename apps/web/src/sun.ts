@@ -283,6 +283,44 @@ function mix3(
   return { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t };
 }
 
+export type SunGlow = {
+  /** Quad half-size (m at the sun's distance): where the glow fades to nothing. */
+  glowR: number;
+  /** Solid core radius as a fraction of glowR. */
+  coreFrac: number;
+  /** 0 = razor limb, 1 = very soft limb. */
+  soft: number;
+  coreI: number;
+  glowI: number;
+  core: { r: number; g: number; b: number };
+  glow: { r: number; g: number; b: number };
+};
+
+/**
+ * Sun disc and glow for a given sky. Near the horizon the glow is larger and
+ * warmer; under cloud the core dims and blurs and the glow spreads and thins.
+ * `elevation` is the sun's angle above the horizon in radians, `cover` is 0..1.
+ */
+export function sunGlow(look: LightLook, elevation: number, cover: number): SunGlow {
+  const c = Math.min(1, Math.max(0, cover));
+  const low = 1 - smoothstep(0, 0.6, elevation);
+  const warm = Math.min(1, look.warmth);
+  const glowR = (95 + 130 * low) * (1 + 0.45 * c);
+  const coreR = 17 + 5 * low;
+  const sky = look.sky;
+  const hot = { r: 1, g: 0.55 + 0.25 * (1 - low), b: 0.26 + 0.3 * (1 - low) };
+  const glowBase = mix3(look.sun, hot, 0.45 * Math.max(warm, low * 0.6));
+  return {
+    glowR,
+    coreFrac: coreR / glowR,
+    soft: 0.4 + 0.45 * c,
+    coreI: (0.8 + 0.2 * (1 - low)) * (1 - 0.88 * c) * smoothstep(0.008, 0.04, elevation),
+    glowI: (0.3 + 0.32 * low + 0.12 * warm) * (1 - 0.3 * c) * smoothstep(0.008, 0.08, elevation),
+    core: { r: look.sun.r, g: look.sun.g * 0.98, b: look.sun.b * 0.92 },
+    glow: mix3(glowBase, sky, 0.22),
+  };
+}
+
 /**
  * Cloud colours for the time of day. White tops by day, gold and pink low sun,
  * dark violet-grey at night with a faint moonlit edge.

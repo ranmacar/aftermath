@@ -9,6 +9,7 @@ import {
   lightLook,
   puffCentre,
   puffFlatten,
+  sunGlow,
   sunVector,
   wrapHours,
 } from "./sun.ts";
@@ -182,4 +183,24 @@ test("cloud colours: white-ish lit tops by day, warm low sun, dark and cool at n
   assert.ok(lum(night.lit) < 1.4 && lum(night.shade) < 0.4);
   assert.ok(night.lit.b > night.lit.r, "faint moonlit tint");
   assert.ok(night.opacity < noon.opacity);
+});
+
+test("sun glow is bigger and warmer near the horizon, and clouds dim and blur the core", () => {
+  const noonLook = lightLook(52, 13);
+  const duskLook = lightLook(52, 18.6);
+  const noon = sunGlow(noonLook, sunVector(52, 13, 12).elevation, 0);
+  const low = sunGlow(duskLook, 0.08, 0);
+  assert.ok(low.glowR > noon.glowR * 1.3, "larger glow near the horizon");
+  assert.ok(low.glow.r - low.glow.b > noon.glow.r - noon.glow.b, "warmer glow near the horizon");
+  const veiled = sunGlow(noonLook, sunVector(52, 13, 12).elevation, 1);
+  assert.ok(veiled.coreI < noon.coreI * 0.2, "core dims under cloud");
+  assert.ok(veiled.soft > noon.soft, "limb blurs under cloud");
+  assert.ok(veiled.glowR > noon.glowR && veiled.glowI < noon.glowI, "glow spreads and thins");
+  // Nothing pops in when the sun clears the horizon.
+  const rim = sunGlow(duskLook, 0.008, 0);
+  assert.equal(rim.coreI, 0);
+  assert.equal(rim.glowI, 0);
+  for (const g of [noon, low, veiled]) {
+    assert.ok(g.coreFrac > 0 && g.coreFrac < 0.4);
+  }
 });

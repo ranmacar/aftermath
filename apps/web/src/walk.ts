@@ -8,11 +8,12 @@ import {
   cloudTint,
   formatClock,
   lightLook,
+  sunGlow,
   sunVector,
   wrapHours,
 } from "./sun";
 import { isUnderAnimated } from "./animated";
-import { CLOUD_FRAG, CLOUD_VERT } from "./cloud-shader";
+import { CLOUD_FRAG, CLOUD_VERT, SUN_FRAG, SUN_VERT } from "./cloud-shader";
 import { INTERACT, POD } from "./placements";
 import { applyQuest, awaken } from "./settlement-store";
 import { loadTerrainPatch, samplePatch } from "./terrain";
@@ -475,31 +476,35 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
     sun.intensity = 1.05;
     const coarse =
       typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-    const sunMat = new StandardMaterial("sun-disc", scene);
-    sunMat.disableLighting = true;
-    sunMat.emissiveColor = new Color3(1, 0.97, 0.9);
-    sunMat.fogEnabled = false;
+    // The sun is one additive billboard: soft-limbed core in a warm glow (see sunGlow).
+    const sunMat = new ShaderMaterial(
+      "sun-disc",
+      scene,
+      { vertexSource: SUN_VERT, fragmentSource: SUN_FRAG },
+      {
+        attributes: ["position"],
+        uniforms: [
+          "world",
+          "viewProjection",
+          "uCore",
+          "uGlow",
+          "uCoreFrac",
+          "uSoft",
+          "uCoreI",
+          "uGlowI",
+        ],
+        needAlphaBlending: true,
+      },
+    );
     sunMat.backFaceCulling = false;
-    const sunDisc = MeshBuilder.CreateDisc("sky-sun", { radius: 22, tessellation: 40 }, scene);
+    sunMat.disableDepthWrite = true;
+    sunMat.alphaMode = Engine.ALPHA_ADD;
+    const sunDisc = MeshBuilder.CreatePlane("sky-sun", { size: 2 }, scene);
     sunDisc.material = sunMat;
     sunDisc.billboardMode = 7;
     sunDisc.isPickable = false;
-    const haloMat = new StandardMaterial("sun-halo", scene);
-    haloMat.disableLighting = true;
-    haloMat.emissiveColor = new Color3(1, 0.78, 0.42);
-    haloMat.diffuseColor = new Color3(0, 0, 0);
-    haloMat.alpha = 0.22;
-    haloMat.fogEnabled = false;
-    haloMat.backFaceCulling = false;
-    haloMat.disableDepthWrite = true;
-    const sunHalo = MeshBuilder.CreateDisc(
-      "sky-sun-halo",
-      { radius: 58, tessellation: 32 },
-      scene,
-    );
-    sunHalo.material = haloMat;
-    sunHalo.billboardMode = 7;
-    sunHalo.isPickable = false;
+    const sunCore = new Color3(1, 1, 1);
+    const sunHaze = new Color3(1, 1, 1);
 
     // Clouds are sprites with a noise shader. The layout is shared with sun.ts, so the
     // clouds you see are the ones that dim the sun. Phones get fewer octaves and light taps.
@@ -1029,15 +1034,16 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
         camera.position.z + sv.north * far,
       );
       sunDisc.isVisible = above;
-      sunHalo.position.set(
-        camera.position.x + sv.east * (far - 6),
-        camera.position.y + sv.up * (far - 6),
-        camera.position.z + sv.north * (far - 6),
-      );
-      sunHalo.isVisible = above;
-      sunMat.emissiveColor.set(look.sun.r, look.sun.g * 0.98, look.sun.b * 0.92);
-      haloMat.emissiveColor.set(1, 0.62 + 0.28 * (1 - look.warmth), 0.28);
-      haloMat.alpha = above ? (0.12 + 0.28 * look.warmth) * (1 - 0.8 * cover) : 0;
+      const sg = sunGlow(look, sv.elevation, cover);
+      sunDisc.scaling.set(sg.glowR, sg.glowR, 1);
+      sunCore.set(sg.core.r, sg.core.g, sg.core.b);
+      sunHaze.set(sg.glow.r, sg.glow.g, sg.glow.b);
+      sunMat.setColor3("uCore", sunCore);
+      sunMat.setColor3("uGlow", sunHaze);
+      sunMat.setFloat("uCoreFrac", sg.coreFrac);
+      sunMat.setFloat("uSoft", sg.soft);
+      sunMat.setFloat("uCoreI", sg.coreI);
+      sunMat.setFloat("uGlowI", sg.glowI);
       clouds.rotation.y += dtMs * 0.00001;
       if (!useCsm) {
         // One boxed map: keep it on the camera, light placed up-sun of it.

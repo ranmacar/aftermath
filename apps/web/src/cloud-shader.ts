@@ -117,3 +117,43 @@ void main() {
   gl_FragColor = vec4(col, alpha);
 }
 `;
+
+/**
+ * Sun as one additive billboard: a soft-limbed core inside a wide warm glow that
+ * fades to nothing at the quad edge, so it blends into whatever sky is behind it.
+ * Sizes and colours come from `sunGlow` in sun.ts.
+ */
+export const SUN_VERT = /* glsl */ `
+precision highp float;
+attribute vec3 position;
+uniform mat4 world;
+uniform mat4 viewProjection;
+varying vec2 vQ;
+
+void main() {
+  vQ = position.xy;
+  gl_Position = viewProjection * world * vec4(position, 1.0);
+}
+`;
+
+export const SUN_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vQ;
+uniform vec3 uCore;
+uniform vec3 uGlow;
+uniform float uCoreFrac;
+uniform float uSoft;
+uniform float uCoreI;
+uniform float uGlowI;
+
+void main() {
+  float r = length(vQ);
+  if (r >= 1.0) discard;
+  float core = 1.0 - smoothstep(uCoreFrac * (1.0 - uSoft), uCoreFrac * (1.0 + 0.35 * uSoft), r);
+  // Limb darkening: a touch dimmer toward the edge of the disc.
+  core *= mix(0.86, 1.0, 1.0 - smoothstep(0.0, uCoreFrac, r));
+  float fade = 1.0 - smoothstep(0.55, 1.0, r);
+  float glow = (exp(-r * r * 16.0) * 0.6 + pow(1.0 - r, 2.4) * 0.5) * fade;
+  gl_FragColor = vec4(uCore * core * uCoreI + uGlow * glow * uGlowI, 1.0);
+}
+`;
