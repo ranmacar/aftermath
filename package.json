@@ -12,7 +12,7 @@
     "dev": "npm run dev -w @aftermath/web",
     "build": "npm run build -w @aftermath/web",
     "preview": "npm run preview -w @aftermath/web",
-    "test": "npm run test -w @aftermath/sim",
+    "test": "npm run test -w @aftermath/sim && npm run test -w @aftermath/web",
     "encrypt-tiles-key": "node scripts/encrypt-tiles-key.mjs",
     "cad:sync": "node scripts/cad-sync.mjs",
     "cad:test": "node scripts/cad-make-test-glb.mjs cad/.test/test.glb && node scripts/cad-sync.mjs --from-file cad/.test/test.glb --units mm --out cad/.test/out"

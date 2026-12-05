@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host --port 5173 --strictPort"
+    "preview": "vite preview --host --port 5173 --strictPort",
+    "test": "node --experimental-strip-types --test src/demo-url.test.ts"
   },
   "dependencies": {
     "@aftermath/sim": "*",

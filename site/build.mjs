@@ -38,7 +38,7 @@ const nav = cur => `<a class="skip" href="#main">Skip to content</a><nav class="
 // Old demo links (/aftermath/?procedural=1, ?cad=, ?key=, #...) now land here: forward them to the demo,
 // keeping query and hash. The demo has no hash routes, so a hash alone stays on the landing (#themes etc.). See site/README.md.
 const redirect = `<script>(function(){var q=new URLSearchParams(location.search);
-var demo=["procedural","cad","key","asset"].some(function(k){return q.has(k)});
+var demo=["procedural","cad","key","asset","mode"].some(function(k){return q.has(k)});
 if(demo)location.replace(${JSON.stringify(PLAY)}+location.search+location.hash);})();</script>`;
 const NOVELS = process.argv.includes('--novels'); // novels section is left out of the HTML entirely unless set
 const DESC = 'A slow browser game on the real map. Wake a buried seed pod, grow a tower, and tend one hex of land until it feeds people again.';
@@ -96,7 +96,8 @@ const hero = `<div class="hero-band"><section class="hero">
 const latest = versions.latest;
 write('index.html', page('Aftermath', `
 <section id="demo"><h2>The current demo</h2>
-<p>In the demo you can:</p><ul><li>dig out of a basement</li><li>follow a signal to a buried pod and find it on the map</li><li>build: solar, dig, rise, and watch the tower go up</li><li>farm the ring of round beds around the tower</li><li>forage nearby hexes and get home before a storm hits</li></ul>
+<p>In the demo you can:</p><ul><li>dig out of a basement</li><li>follow a signal to a buried pod and find it on the map</li><li><a href="${PLAY}?mode=walk">build</a>: solar, dig, rise, and watch the tower go up</li><li><a href="${PLAY}?mode=habitat">farm</a> the ring of round beds around the tower</li><li>forage nearby hexes and get home before a storm hits</li></ul>
+<p>Or open a screen directly: <a href="${PLAY}?mode=walk">construction</a>, <a href="${PLAY}?mode=habitat">farm</a>, or the early <a href="${PLAY}?mode=loop">loop</a>.</p>
 <p>Runs in the browser on phones and desktops. It's a prototype: tell us what breaks.</p>
 <ul class="versions"><li><a href="${PLAY}"${latest ? ` title="main @ ${esc(latest.sha.slice(0,7))}"` : ''}>Latest build<span class="label">Prototype</span><small>${latest ? `updated ${human(latest.builtAt)}` : ''}</small></a></li>
 ${versions.versions.map(v=>`<li><a href="${vpath(v.path)}" title="${esc(v.ref)} @ ${esc((v.sha||'').slice(0,7))}">${esc(v.version)}<small>earlier build (procedural, no CAD models), ${human(v.builtAt)}</small></a></li>`).join('')}
@@ -120,8 +121,11 @@ ${NOVELS ? `<section id="novels" class="night" data-slot="arbolis-novels"><h2>Th
 
 // --- themes: H1 from the markdown, full-width art, all-themes list and a Play link at the end
 themes.forEach(t => {
+  const extra = t.id === 'tree-habitats-agroforestry'
+    ? `<p class="next">See the farm ring in the demo: <a href="${PLAY}?mode=habitat">open Farm</a>.</p>`
+    : '';
   write(`themes/${t.id}/index.html`, page(`${t.card} · Aftermath`, `<article class="theme">${md(t.src)}</article>
-<nav class="others" aria-label="Themes"><h2>Other themes</h2><ul>${themes.map(o => o.id === t.id ? `<li aria-current="page">${inline(o.card)}</li>` : `<li><a href="${BASE}themes/${o.id}/">${inline(o.card)}</a></li>`).join('')}</ul></nav>${playNext}`,
+${extra}<nav class="others" aria-label="Themes"><h2>Other themes</h2><ul>${themes.map(o => o.id === t.id ? `<li aria-current="page">${inline(o.card)}</li>` : `<li><a href="${BASE}themes/${o.id}/">${inline(o.card)}</a></li>`).join('')}</ul></nav>${playNext}`,
   'themes', {before: `<div class="theme-art">${art('theme-'+t.id,{eager:true})}</div>`, desc: t.lede, url: `themes/${t.id}/`, image: 'theme-'+t.id})); });
 
 // --- progress: real commits grouped by ISO week. Summaries come from site/progress/YYYY-Www.md, written from those
