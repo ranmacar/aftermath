@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host --port 5173 --strictPort",
-    "test": "node --experimental-strip-types --test src/sun.test.ts src/atrium-tree.test.ts"
+    "test": "node --experimental-strip-types --test src/sun.test.ts src/atrium-tree.test.ts src/demo-url.test.ts"
   },
   "dependencies": {
     "@aftermath/sim": "*",

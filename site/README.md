@@ -20,7 +20,7 @@ and replaces the root, keeping `play/`, `v*/`, versions.* and `.nojekyll`.
 ## Old demo links
 
 The demo used to live at the root. Every landing page carries a small inline script: if the URL has a demo query
-parameter (`procedural`, `cad`, `key`, `asset`), it does `location.replace('/aftermath/play/' + search + hash)`.
+parameter (`procedural`, `cad`, `key`, `asset`, `mode`), it does `location.replace('/aftermath/play/' + search + hash)`.
 The demo has no hash routes, so a hash on its own (e.g. `#themes`) stays on the landing. Add new demo params to the
 list in `build.mjs` when the app gains them. `/aftermath/cad-preview.html` is a stub that forwards to
 `/aftermath/play/cad-preview.html` the same way.
@@ -42,3 +42,19 @@ without one show their commit list open. Newest ~10 commits are shown, the rest 
 Art: `site/art/<slot>.png` (hero, theme-<id>), alt text in `ALT` in build.mjs; Paula's tokens are the `:root` block
 in `style.css`, fonts in `site/fonts/` (SIL OFL). Arbolis novels: only emitted with `--novels`, so nothing ships in the HTML until then.
 TODO lines in VISION.md are dropped from the output.
+
+## Direct demo links
+
+The playable demo at `/aftermath/play/` accepts `?mode=` so a link can open a
+named screen. Real mode names:
+
+- `?mode=walk` — construction / gantry (the Build button)
+- `?mode=habitat` — Farm, the finished hex and its crop ring
+- `?mode=loop` — the early Loop screen
+- `?mode=look` — Look at a hex (uses the last or default cell)
+- `?mode=map` — the map (the default; the param is omitted from the URL)
+
+`farm` and `build` are accepted as aliases of `habitat` and `walk` and then
+rewritten to the real name. Anything else is ignored and the usual start path
+runs. Switching modes updates the query with `history.replaceState` so the URL
+stays copyable. Other params (`procedural`, `cad`, `key`, …) are left alone.

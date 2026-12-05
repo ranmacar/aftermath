@@ -1,6 +1,12 @@
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { latLngToCell } from "h3-js";
 import { H3_RES, attachH3Overlay } from "./h3-overlay";
+import {
+  dropInvalidModeParam,
+  modeFromSearch,
+  syncModeUrl,
+} from "./demo-url";
 import { attachView3d } from "./view3d";
 import { attachWalk } from "./walk";
 import { attachDigout } from "./digout";
@@ -52,6 +58,15 @@ function writeUi(next: Mode, cell: string | null): void {
   } catch {
     /* private mode / quota */
   }
+}
+
+/** Cell for a deep link when the player has not picked a hex yet. */
+function demoCell(): string {
+  if (selectedCell) return selectedCell;
+  const saved = readUi()?.cell;
+  if (saved) return saved;
+  const coord = readLast() ?? { lng: 10, lat: 51 };
+  return latLngToCell(coord.lat, coord.lng, H3_RES);
 }
 
 
@@ -189,6 +204,7 @@ function setMode(next: Mode): void {
   modeHabitat.classList.toggle("is-on", next === "habitat");
   modeLoop.classList.toggle("is-on", next === "loop");
   writeUi(next, selectedCell);
+  syncModeUrl(next);
 }
 
 function goMap(): void {
@@ -366,22 +382,36 @@ const digout = attachDigout({
 
 map.on("load", () => {
   map.resize();
+  const requested = modeFromSearch(location.search);
+  if (requested == null) dropInvalidModeParam();
+  // A valid ?mode= wins over the last session so a shared link opens that screen.
+  if (requested && requested !== "map") {
+    const cell = demoCell();
+    if (requested === "look") goLook(cell);
+    else if (requested === "walk") goWalk(cell);
+    else if (requested === "habitat") goHabitat(cell);
+    else goLoop(cell);
+    return;
+  }
   const saved = readUi();
   // Building-design HMR / refresh: stay in Walk (or Look) instead of dropping to Map.
-  if (saved?.mode === "walk" && saved.cell) {
-    goWalk(saved.cell);
-    return;
-  }
-  if (saved?.mode === "habitat" && saved.cell) {
-    goHabitat(saved.cell);
-    return;
-  }
-  if (saved?.mode === "loop" && saved.cell) {
-    goLoop(saved.cell);
-    return;
+  // An explicit ?mode=map skips that restore and lands on the map (or dig-out).
+  if (requested !== "map") {
+    if (saved?.mode === "walk" && saved.cell) {
+      goWalk(saved.cell);
+      return;
+    }
+    if (saved?.mode === "habitat" && saved.cell) {
+      goHabitat(saved.cell);
+      return;
+    }
+    if (saved?.mode === "loop" && saved.cell) {
+      goLoop(saved.cell);
+      return;
+    }
   }
   if (!digout.start()) {
-    if (saved?.mode === "look" && saved.cell) {
+    if (requested !== "map" && saved?.mode === "look" && saved.cell) {
       goLook(saved.cell);
     } else {
       beginMap("start");
