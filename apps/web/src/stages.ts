@@ -19,6 +19,7 @@ import {
 import { POD, TOWER_SPEC } from "./placements";
 import { spawnHabitatCrowd } from "./crowd";
 import { markAnimated } from "./animated";
+import { layoutTreeTips, type TreeTip } from "./atrium-tree";
 import {
   cadAssetReady,
   cadPart,
@@ -3695,6 +3696,9 @@ function addAtrium(
     markWall(lift);
   }
 
+  // Tree-like support from the lift head up to the roof underside.
+  addAtriumTree(scene, bab, parent, m, mode === "full" ? floorTop + 2.8 : floorTop, floorTop + 2.8, roofUnder);
+
   // Glow shell just inside the glass.
   ribbon(
     "atrium-glow",
@@ -3760,6 +3764,100 @@ function addAtrium(
   lamp.range = 12;
   lamp.intensity = 0;
   lamp.shadowEnabled = false;
+}
+
+/**
+ * Dendriform support under the pitched roof: a trunk rises from the head of the
+ * lift, forks into five limbs, and each limb splits again so about fourteen
+ * tips meet the roof underside at its slope (layout in atrium-tree.ts).
+ * Tapered timber tubes, built once per tower as one merged mesh.
+ */
+function addAtriumTree(
+  scene: Scene,
+  bab: Bab,
+  parent: TransformNode,
+  m: ReturnType<typeof mats>,
+  baseY: number,
+  headY: number,
+  roofUnder: (a: number, r: number) => number,
+): void {
+  const V = bab.Vector3;
+  if (!V) return;
+  // True underside of the roof at plan z (roofUnder keeps ROOF_CLEAR below it).
+  const roofY = (z: number): number => {
+    const ang = (POD.solarPitchDeg * Math.PI) / 180;
+    // Roof slab is 0.12 thick: its real underside sits halfT/cos below the mid-plane.
+    return roofUnder(Math.PI / 2, z) + ROOF_CLEAR + 0.06 * Math.cos(ang) - 0.06 / Math.cos(ang);
+  };
+  const { fork, forks, tips } = layoutTreeTips(roofY, headY, POD.solarPitchDeg);
+  const parts: Mesh[] = [];
+  const limb = (
+    name: string,
+    a: TreeTip,
+    b: TreeTip,
+    r0: number,
+    r1: number,
+    bulge: number,
+    foot = false,
+  ): void => {
+    const pts: InstanceType<typeof V>[] = [];
+    const radii: number[] = [];
+    // Twigs arrive square to the roof: the curve's last control point sits below the
+    // tip along the roof normal (up and toward the low side), so it ends perpendicular.
+    const nz = -Math.sin((POD.solarPitchDeg * Math.PI) / 180);
+    const ny = Math.cos((POD.solarPitchDeg * Math.PI) / 180);
+    const len = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    const k = foot ? len * 0.38 : 0;
+    const cx = foot ? b.x + (a.x - b.x) * 0.15 : a.x + (b.x - a.x) * bulge;
+    const cy = foot ? b.y - ny * k : a.y + (b.y - a.y) * 0.85;
+    const cz = foot ? b.z - nz * k : a.z + (b.z - a.z) * bulge;
+    const steps = 8;
+    for (let s = 0; s <= steps; s++) {
+      const u = s / steps;
+      const w0 = (1 - u) * (1 - u);
+      const w1 = 2 * u * (1 - u);
+      const w2 = u * u;
+      pts.push(
+        new V(
+          w0 * a.x + w1 * cx + w2 * b.x,
+          w0 * a.y + w1 * cy + w2 * b.y,
+          w0 * a.z + w1 * cz + w2 * b.z,
+        ),
+      );
+      let r = r0 + (r1 - r0) * u;
+      // The last stretch flares into a small bearing pad on the roof.
+      if (foot && u > 0.9) r *= 1.35;
+      radii.push(r);
+    }
+    const tube = bab.MeshBuilder.CreateTube(
+      name,
+      { path: pts, radiusFunction: (i: number) => radii[i] ?? r1, tessellation: r0 > 0.5 ? 16 : 8, cap: Mesh.CAP_ALL },
+      scene,
+    );
+    parts.push(tube);
+  };
+  const knot = (name: string, at: TreeTip, r: number): void => {
+    const s = bab.MeshBuilder.CreateSphere(name, { diameter: r * 2, segments: 8 }, scene);
+    s.position.set(at.x, at.y, at.z);
+    parts.push(s);
+  };
+  const root: TreeTip = { x: 0, z: 0, y: baseY };
+  const trunkTop: TreeTip = { x: fork.x, z: fork.z, y: fork.y };
+  limb("tree-trunk", root, trunkTop, 0.72, 0.38, 0.0);
+  knot("tree-knot", trunkTop, 0.4);
+  forks.forEach((f, i) => {
+    limb(`tree-limb-${i}`, trunkTop, f, 0.3, 0.2, 0.25);
+    knot(`tree-knot-${i}`, f, 0.23);
+    tips[i]!.forEach((tip, k) => {
+      limb(`tree-branch-${i}-${k}`, f, tip, 0.17, 0.08, 0.2, true);
+    });
+  });
+  const tree = Mesh.MergeMeshes(parts, true, true);
+  if (!tree) return;
+  tree.name = "atrium-tree";
+  tree.material = m.wood;
+  tree.parent = parent;
+  tree.isPickable = false;
 }
 
 /** Drop the CAD roof infill (plaster up the slope). The atrium glass replaces it. */
