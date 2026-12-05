@@ -12,7 +12,14 @@ const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;
 const THEMES = ['stewardship','sanctuary-not-conquest','tree-habitats-agroforestry','resilience-seed-pods','long-game','open-design'];
 const linkFix = h => { // docs links -> site pages
   const m = h.match(/(?:themes\/)?([\w-]+)\.md$/); if (m && THEMES.includes(m[1])) return `${BASE}themes/${m[1]}/`;
-  if (/^https?:/.test(h)) return h; return `${REPO}/blob/main/docs/${h}`; };
+  if (/^https?:/.test(h)) return h;
+  // Root-relative and play/?mode= links stay on the site (not GitHub). Map /aftermath/play/ to PLAY so --play works.
+  if (h.startsWith('/aftermath/play/') || h.startsWith(PLAY)) {
+    const q = h.includes('?') ? h.slice(h.indexOf('?')) : '';
+    return PLAY.replace(/\/?$/, '/') + (q.startsWith('?') ? q : '');
+  }
+  if (h.startsWith('/')) return h;
+  return `${REPO}/blob/main/docs/${h}`; };
 const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\*(.+?)\*/g,'<em>$1</em>')
   .replace(/`(.+?)`/g,'<code>$1</code>').replace(/\[(.+?)\]\((.+?)\)/g,(_,t,h)=>`<a href="${linkFix(h)}">${t}</a>`);
 function md(src, {dropTodo=true}={}) {
@@ -91,13 +98,13 @@ const glossLede = s => s.replace('a geopolymer caisson', 'a caisson, a buried sh
 const hero = `<div class="hero-band"><section class="hero">
 <div class="hero-text"><h1>The grid is gone. Bring one real place back to life.</h1>
 <p class="tagline">A slow browser game on the real map. Wake a buried seed pod, grow a tower, and tend one hex of land until it feeds people again.</p>
-<p class="cta"><a class="btn" href="${PLAY}">Play the demo</a> ${GH} <span class="note">Free, in your browser, no install. Early and rough: dig out, forage, wait out storms and help the pod build its tower.</span></p>
+<p class="cta"><a class="btn" href="${PLAY}">Play the demo</a> ${GH} <span class="note">Free, in your browser, no install. Early and rough: dig out, build, farm. Forage and storms are on the Loop screen, still a draft.</span></p>
 <p class="lead">${lead}</p></div>${art('hero',{eager:true})}</section></div>`;
 const latest = versions.latest;
 write('index.html', page('Aftermath', `
 <section id="demo"><h2>The current demo</h2>
-<p>In the demo you can:</p><ul><li>dig out of a basement</li><li>follow a signal to a buried pod and find it on the map</li><li><a href="${PLAY}?mode=walk">build</a>: solar, dig, rise, and watch the tower go up</li><li><a href="${PLAY}?mode=habitat">farm</a> the ring of round beds around the tower</li><li>forage nearby hexes and get home before a storm hits</li></ul>
-<p>Or open a screen directly: <a href="${PLAY}?mode=walk">construction</a>, <a href="${PLAY}?mode=habitat">farm</a>, or the early <a href="${PLAY}?mode=loop">loop</a>.</p>
+<p>In the demo you can:</p><ul><li>dig out of a basement</li><li>follow a signal to a buried pod and find it on the map</li><li><a href="${PLAY}?mode=walk">build</a>: solar, dig, rise, and watch the tower go up</li><li><a href="${PLAY}?mode=habitat">farm</a> the ring of round beds around the tower</li></ul>
+<p>There is also a <a href="${PLAY}?mode=loop">Loop screen</a>: forage nearby hexes, wait out storms and help the pod build its tower. It's an early draft, and its numbers aren't the game's balance.</p>
 <p>Runs in the browser on phones and desktops. It's a prototype: tell us what breaks.</p>
 <ul class="versions"><li><a href="${PLAY}"${latest ? ` title="main @ ${esc(latest.sha.slice(0,7))}"` : ''}>Latest build<span class="label">Prototype</span><small>${latest ? `updated ${human(latest.builtAt)}` : ''}</small></a></li>
 ${versions.versions.map(v=>`<li><a href="${vpath(v.path)}" title="${esc(v.ref)} @ ${esc((v.sha||'').slice(0,7))}">${esc(v.version)}<small>earlier build (procedural, no CAD models), ${human(v.builtAt)}</small></a></li>`).join('')}
@@ -108,7 +115,7 @@ ${themes.map(t=>`<li class="card">${art('theme-'+t.id,{decorative:true})}<h3><a 
 <li>Not a building guide. Planning rules in most of Europe wouldn't allow a tower like this today; the game is partly an argument that they should.</li></ul>
 <p class="is">What it is: a slow game about tending one place until it comes back. Start with one hex.</p><p class="next"><a class="btn" href="${PLAY}">Play the demo</a></p></section>
 <section id="roadmap"><h2>Roadmap</h2><p>No dates, because we'd miss them. In order:</p><ol>
-<li><strong>Now: the demo.</strong> Dig out, forage, wait out storms and help the pod build its tower. Playable, still rough.</li>
+<li><strong>Now: the demo.</strong> Dig out of the basement, find the pod, build (solar, dig, rise) and farm the ring. Playable, still rough. Forage and storms are in an early draft of the Loop screen.</li>
 <li><strong>Next: your home hex.</strong> Find other survivors, move into the tower, plant the ring, get the radio working.</li>
 <li><strong>Then: neighbours.</strong> Contact reveals other pods; you can seed a second tower next door that runs on the first one's power.</li>
 <li><strong>Later: airships.</strong> Trade between groups, multiplayer.</li></ol>
@@ -121,11 +128,8 @@ ${NOVELS ? `<section id="novels" class="night" data-slot="arbolis-novels"><h2>Th
 
 // --- themes: H1 from the markdown, full-width art, all-themes list and a Play link at the end
 themes.forEach(t => {
-  const extra = t.id === 'tree-habitats-agroforestry'
-    ? `<p class="next">See the farm ring in the demo: <a href="${PLAY}?mode=habitat">open Farm</a>.</p>`
-    : '';
   write(`themes/${t.id}/index.html`, page(`${t.card} · Aftermath`, `<article class="theme">${md(t.src)}</article>
-${extra}<nav class="others" aria-label="Themes"><h2>Other themes</h2><ul>${themes.map(o => o.id === t.id ? `<li aria-current="page">${inline(o.card)}</li>` : `<li><a href="${BASE}themes/${o.id}/">${inline(o.card)}</a></li>`).join('')}</ul></nav>${playNext}`,
+<nav class="others" aria-label="Themes"><h2>Other themes</h2><ul>${themes.map(o => o.id === t.id ? `<li aria-current="page">${inline(o.card)}</li>` : `<li><a href="${BASE}themes/${o.id}/">${inline(o.card)}</a></li>`).join('')}</ul></nav>${playNext}`,
   'themes', {before: `<div class="theme-art">${art('theme-'+t.id,{eager:true})}</div>`, desc: t.lede, url: `themes/${t.id}/`, image: 'theme-'+t.id})); });
 
 // --- progress: real commits grouped by ISO week. Summaries come from site/progress/YYYY-Www.md, written from those
