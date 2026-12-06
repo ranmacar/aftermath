@@ -17,8 +17,10 @@
  *     fixed-point iteration. Downhill tips are pulled toward the axis until
  *     every member rises at least MIN_RISE.
  *  4. Each twig ends on a tilted bearing plate lying in the roof plane.
- *  5. A crown of four straight struts runs from the shaft rim to a steel hub
- *     under the roof centre.
+ *  5. A pinwheel crown of four separate straight struts, each from a foot on
+ *     the shaft head edge to its own tilted pad. There is no shared hub. The
+ *     pad sits at roof-plane bearing a + 75° and radius 1.5; the node is
+ *     0.05 m along the roof normal below the underside.
  *  6. A concrete collar ring on the shaft at each distinct root height, 0.5 m
  *     deep and 0.3 m proud of the wall, seats the limb feet.
  *  7. No member bows. The organic feel is the root flare, the crotch swell
@@ -63,10 +65,14 @@ export const TREE_RADII = {
 /** Bearing plate on the roof underside: square, in the roof plane (m). */
 export const TREE_PAD = 0.42;
 export const TREE_PAD_T = 0.05;
-/** Steel hub under the roof centre: diameter and height (m), and its depth below the underside to the node. */
-export const TREE_HUB_R = 0.25;
-export const TREE_HUB_H = 0.3;
-export const TREE_CAPITAL_DEPTH = 0.15;
+/** Half-thickness of the roof slab (m). Used to recover the mid-plane from roofY. */
+export const TREE_ROOF_HALF_T = 0.06;
+/** Pad node depth below the underside, along the roof normal (m). */
+export const TREE_STRUT_PAD_BELOW = 0.05;
+/** Roof-plane radius of each crown-strut pad (m). */
+export const TREE_STRUT_PAD_RHO = 1.5;
+/** Pad bearing is the foot bearing plus this twist, from +z toward +x (degrees). */
+export const TREE_STRUT_TWIST_DEG = 75;
 /** Struts may not come closer than the hatch until this far above the lift head (m). */
 export const TREE_STRUT_HATCH_CLEAR_H = 1.25;
 /** Vertical depth of a concrete collar ring on the shaft (m). */
@@ -79,12 +85,12 @@ export type TreeTip = { x: number; z: number; y: number };
 export type TreeCrown = {
   /** Strut feet on the shaft rim at 0/90/180/270° (bearing from the uphill direction). */
   feet: TreeTip[];
-  /** Node where the four struts meet, just under the roof centre. */
-  capital: TreeTip;
+  /** Pad node of each strut, 0.05 m along the roof normal below the underside. */
+  tips: TreeTip[];
 };
 
 export type TreeLayout = {
-  /** Crown of four struts to a central hub. */
+  /** Pinwheel crown of four separate struts, each with its own pad. */
   crown: TreeCrown;
   /** Limb roots on the shaft rim, one per limb. */
   roots: TreeTip[];
@@ -183,23 +189,32 @@ export function layoutTreeTips(
     tips.push(pts.map(toTip));
   }
 
-  // Crown: struts from the rim to a capital 0.15 m under the roof centre. The
-  // capital sits on the perpendicular through the disc centre (halfT·sin p
-  // uphill of the axis), 0.15 m below the underside along the roof normal.
-  const zc = 0.06 * Math.sin(p);
-  const capital: V3 = [0, roofY(zc) - TREE_CAPITAL_DEPTH * Math.cos(p), zc + TREE_CAPITAL_DEPTH * Math.sin(p)];
-  const feet = [0, 90, 180, 270].map((deg) => {
-    const a = (deg * Math.PI) / 180;
-    return { x: Math.sin(a) * shaftR, y: headY, z: Math.cos(a) * shaftR };
-  });
-  return { crown: { feet, capital: toTip(capital) }, roots, forks, tips, limbBearings };
+  // Crown: four separate struts, no shared hub. Foot k is on the shaft head
+  // edge at a = 90°·k. Its pad sits at roof-plane bearing a + twist and radius
+  // rho. The pad node is recovered from roofY: the mid-plane at (u, s) is
+  // [u, roofY(s·cos p) + halfT/cos p, s·cos p], then we step down the roof
+  // normal by halfT + TREE_STRUT_PAD_BELOW (0.05 m below the underside).
+  const { normal } = roofAxes(pitchDeg);
+  const feet: TreeTip[] = [];
+  const strutTips: TreeTip[] = [];
+  for (let k = 0; k < 4; k++) {
+    const a = ((90 * k) * Math.PI) / 180;
+    feet.push({ x: Math.sin(a) * shaftR, y: headY, z: Math.cos(a) * shaftR });
+    const phi = a + (TREE_STRUT_TWIST_DEG * Math.PI) / 180;
+    const u = TREE_STRUT_PAD_RHO * Math.sin(phi);
+    const s = TREE_STRUT_PAD_RHO * Math.cos(phi);
+    const zMid = s * Math.cos(p);
+    const mid: V3 = [u, roofY(zMid) + TREE_ROOF_HALF_T / Math.cos(p), zMid];
+    strutTips.push(toTip(sub(mid, mul(normal, TREE_ROOF_HALF_T + TREE_STRUT_PAD_BELOW))));
+  }
+  return { crown: { feet, tips: strutTips }, roots, forks, tips, limbBearings };
 }
 
 /** Where the limb fork sits between the root and the twig midpoint. */
 const FORK_FRACTION = 0.45;
 
 // ---------------------------------------------------------------------------
-// Members: straight limbs, twigs and struts as tapered tubes, plus pads and hub.
+// Members: straight limbs, twigs and struts as tapered tubes, plus pads.
 // ---------------------------------------------------------------------------
 
 /** Radius swell toward a crotch, and the length it takes (m). */
@@ -219,8 +234,8 @@ const STRUT_FLARE_LEN = 0.3;
 
 export type TreeMember = {
   name: string;
-  kind: "limb" | "twig" | "strut" | "hub";
-  /** Centreline from the base to the crotch, roof or capital. */
+  kind: "limb" | "twig" | "strut";
+  /** Centreline from the base to the crotch, roof or pad. */
   pts: V3[];
   /** Cross-section radius across the slope at each point (m). */
   r: number[];
@@ -288,12 +303,11 @@ export function roofAxes(pitchDeg: number): { normal: V3; slope: V3; across: V3 
 }
 
 /**
- * Four limbs, eight twigs, four crown struts, and the steel hub as straight
- * tapered members. A limb root flares like a corbel, both ends of a crotch
- * swell 10 %, and a twig starts with a 10 % collar. The hub is returned as a
- * member of its own kind so it can go in its own mesh.
+ * Four limbs, eight twigs and four separate crown struts as straight tapered
+ * members. A limb root flares like a corbel, both ends of a crotch swell 10 %,
+ * and a twig starts with a 10 % collar. There is no hub.
  */
-export function buildTreeMembers(layout: TreeLayout, pitchDeg = 35): TreeMember[] {
+export function buildTreeMembers(layout: TreeLayout, _pitchDeg = 35): TreeMember[] {
   const members: TreeMember[] = [];
 
   layout.forks.forEach((fk, i) => {
@@ -322,11 +336,11 @@ export function buildTreeMembers(layout: TreeLayout, pitchDeg = 35): TreeMember[
     });
   });
 
-  const cap = tip3(layout.crown.capital);
   layout.crown.feet.forEach((f, i) => {
     const foot = tip3(f);
-    const dir = unit(sub(cap, foot));
-    const pts = straight(sub(foot, mul(dir, STRUT_SINK)), cap);
+    const tip = tip3(layout.crown.tips[i]!);
+    const dir = unit(sub(tip, foot));
+    const pts = straight(sub(foot, mul(dir, STRUT_SINK)), tip);
     const d = arcLengths(pts);
     const r = d.map((s) => {
       const along = Math.max(0, s - STRUT_SINK);
@@ -335,26 +349,6 @@ export function buildTreeMembers(layout: TreeLayout, pitchDeg = 35): TreeMember[
     members.push({ name: `tree-strut-${i}`, kind: "strut", pts, r, elong: d.map(() => 1), dome: false, sag: chordSag(pts) });
   });
 
-  // Steel hub: a short drum on the roof normal, flat against the underside, chamfered below.
-  const { normal } = roofAxes(pitchDeg);
-  const top = add(cap, mul(normal, TREE_CAPITAL_DEPTH));
-  const prof: [number, number][] = [
-    [0, TREE_HUB_R - 0.01],
-    [0.05, TREE_HUB_R],
-    [TREE_HUB_H * 0.65, TREE_HUB_R],
-    [TREE_HUB_H * 0.88, TREE_HUB_R * 0.8],
-    [TREE_HUB_H, TREE_HUB_R * 0.5],
-  ];
-  const hubPts = prof.map(([d]) => sub(top, mul(normal, d)));
-  members.push({
-    name: "tree-hub",
-    kind: "hub",
-    pts: hubPts,
-    r: prof.map(([, r]) => r),
-    elong: prof.map(() => 1),
-    dome: false,
-    sag: 0,
-  });
   return members;
 }
 
@@ -376,19 +370,26 @@ export type TreePad = {
  */
 export function buildPads(layout: TreeLayout, pitchDeg = 35): TreePad[] {
   const { normal, slope, across } = roofAxes(pitchDeg);
-  return layout.tips.flat().map((t) => {
+  const plate = (center: V3): TreePad => ({
+    center,
+    across,
+    slope,
+    normal,
+    w: TREE_PAD,
+    d: TREE_PAD,
+    t: TREE_PAD_T,
+  });
+  const twig = layout.tips.flat().map((t) => {
     // The tip is TREE_TIP_INSET above the underside, vertically: drop to the plane.
     const onPlane: V3 = [t.x, t.y - TREE_TIP_INSET, t.z];
-    return {
-      center: sub(onPlane, mul(normal, TREE_PAD_T / 2)),
-      across,
-      slope,
-      normal,
-      w: TREE_PAD,
-      d: TREE_PAD,
-      t: TREE_PAD_T,
-    };
+    return plate(sub(onPlane, mul(normal, TREE_PAD_T / 2)));
   });
+  // Strut pad node is TREE_STRUT_PAD_BELOW along the normal below the underside,
+  // which is the bottom face of the plate when TREE_PAD_T equals that depth.
+  const strut = layout.crown.tips.map((t) =>
+    plate(add(tip3(t), mul(normal, TREE_STRUT_PAD_BELOW - TREE_PAD_T / 2))),
+  );
+  return [...twig, ...strut];
 }
 
 export type TubeArrays = {
@@ -489,7 +490,7 @@ export function tubeArrays(member: TreeMember, pitchDeg = 35, tess = 16): TubeAr
       else out.indices.push(centre, first + j + 1, first + j);
     }
   };
-  if (member.kind === "twig" || member.kind === "hub") cap(pts.length - 1, false);
+  if (member.kind === "twig") cap(pts.length - 1, false);
   if (member.kind === "limb") cap(0, true);
   if (member.kind === "strut") {
     cap(0, true);
@@ -636,18 +637,13 @@ function concat(all: TubeArrays, t: TubeArrays): void {
   for (const i of t.indices) all.indices.push(base + i);
 }
 
-/** Timber: limbs, twigs, crown struts and bearing plates, as one set of arrays. */
+/** Timber: limbs, twigs, crown struts and all bearing plates, as one set of arrays. */
 export function treeArrays(layout: TreeLayout, pitchDeg = 35): TubeArrays {
   const all: TubeArrays = { positions: [], normals: [], uvs: [], indices: [] };
   for (const m of buildTreeMembers(layout, pitchDeg)) {
-    if (m.kind !== "hub") concat(all, tubeArrays(m, pitchDeg));
+    concat(all, tubeArrays(m, pitchDeg));
   }
   for (const pad of buildPads(layout, pitchDeg)) concat(all, padArrays(pad));
   return all;
 }
 
-/** Steel: the crown hub. */
-export function hubArrays(layout: TreeLayout, pitchDeg = 35): TubeArrays {
-  const hub = buildTreeMembers(layout, pitchDeg).find((m) => m.kind === "hub")!;
-  return tubeArrays(hub, pitchDeg, 28);
-}

@@ -2,21 +2,23 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  TREE_CAPITAL_DEPTH,
   TREE_COLLAR_DEPTH,
   TREE_COLLAR_PROUD,
   TREE_DOWNHILL_ABOVE_FLOOR,
   TREE_GLASS_MARGIN,
   TREE_HATCH_R,
   TREE_HEAD_ABOVE_FLOOR,
-  TREE_HUB_R,
   TREE_MAX_ROOT_DROP,
   TREE_MIN_RISE_DEG,
   TREE_PAD,
   TREE_RADII,
   TREE_RING_R,
+  TREE_ROOF_HALF_T,
   TREE_SHAFT_R,
   TREE_STRUT_HATCH_CLEAR_H,
+  TREE_STRUT_PAD_BELOW,
+  TREE_STRUT_PAD_RHO,
+  TREE_STRUT_TWIST_DEG,
   TREE_TIP_INSET,
   TREE_UPHILL_DROP,
   buildCollars,
@@ -24,7 +26,6 @@ import {
   buildTreeMembers,
   collarArrays,
   collarsArrays,
-  hubArrays,
   layoutTreeTips,
   nodeResultant,
   padArrays,
@@ -98,11 +99,13 @@ test("four limbs with two twigs each, four crown struts, no trunk, deterministic
   assert.equal(kinds.filter((k) => k === "limb").length, 4);
   assert.equal(kinds.filter((k) => k === "twig").length, 8);
   assert.equal(kinds.filter((k) => k === "strut").length, 4);
-  assert.equal(kinds.filter((k) => k === "hub").length, 1);
+  assert.ok(!kinds.includes("hub" as typeof kinds[number]));
+  assert.equal(a.crown.feet.length, 4);
+  assert.equal(a.crown.tips.length, 4);
 });
 
 test("the tree is mirror-symmetric about the pitch plane (x = 0)", () => {
-  const { roots, forks, tips, crown } = layout();
+  const { roots, forks, tips } = layout();
   for (let i = 0; i < 4; i++) {
     assert.ok(near(roots[i]!, mirror(roots[3 - i]!)), `root ${i} mirrors root ${3 - i}`);
     assert.ok(near(forks[i]!, mirror(forks[3 - i]!)), `fork ${i} mirrors fork ${3 - i}`);
@@ -110,15 +113,11 @@ test("the tree is mirror-symmetric about the pitch plane (x = 0)", () => {
       assert.ok(near(tips[i]![k]!, mirror(tips[3 - i]![1 - k]!)), `tip ${i}.${k} mirrors`);
     }
   }
-  // Crown feet at 0/90/180/270 deg: 0 and 180 sit on the plane, 90 and 270 mirror.
-  assert.ok(Math.abs(crown.feet[0]!.x) < 1e-9 && Math.abs(crown.feet[2]!.x) < 1e-9);
-  assert.ok(near(crown.feet[1]!, mirror(crown.feet[3]!), 1e-9));
-  assert.equal(crown.capital.x, 0);
-  // Bearing plates mirror too.
-  const pads = buildPads(layout(), PITCH);
-  for (const pad of pads) {
-    const m = pads.find((q) => Math.abs(q.center[0] + pad.center[0]) < 1e-9 && Math.abs(q.center[2] - pad.center[2]) < 1e-9);
-    assert.ok(m, "plate has a mirror partner");
+  // Twig bearing plates mirror too. The pinwheel crown is chiral and is exempt.
+  const twigPads = buildPads(layout(), PITCH).slice(0, 8);
+  for (const pad of twigPads) {
+    const m = twigPads.find((q) => Math.abs(q.center[0] + pad.center[0]) < 1e-9 && Math.abs(q.center[2] - pad.center[2]) < 1e-9);
+    assert.ok(m, "twig plate has a mirror partner");
   }
 });
 
@@ -176,9 +175,6 @@ test("R4 target nodes at 7 floors, within 3 cm", () => {
     close(tips[i]![0]!, want.tips[i]![0]!, `tip ${i}.0`);
     close(tips[i]![1]!, want.tips[i]![1]!, `tip ${i}.1`);
   }
-  const cap = layout().crown.capital;
-  close(cap, [0, 29.35, 0.1], "capital");
-  assert.ok(Math.abs(cap.y - 29.35) < 0.05 && Math.abs(cap.z - 0.1) < 0.05);
 });
 
 test("funicular: every fork's incoming limb points along the sum of its twigs", () => {
@@ -212,9 +208,8 @@ test("every member rises at least 15 degrees, none runs down", () => {
     assert.ok(riseDeg(roots[i]!, f) >= TREE_MIN_RISE_DEG, `limb ${i} rises`);
     for (const t of tips[i]!) assert.ok(riseDeg(f, t) >= TREE_MIN_RISE_DEG, `twig of limb ${i} rises`);
   });
-  crown.feet.forEach((f, i) => assert.ok(riseDeg(f, crown.capital) >= TREE_MIN_RISE_DEG, `strut ${i} rises`));
+  crown.feet.forEach((f, i) => assert.ok(riseDeg(f, crown.tips[i]!) >= TREE_MIN_RISE_DEG, `strut ${i} rises`));
   for (const m of buildTreeMembers(layout(), PITCH)) {
-    if (m.kind === "hub") continue;
     for (let i = 1; i < m.pts.length; i++) {
       assert.ok(m.pts[i]![1] >= m.pts[i - 1]![1] - 1e-9, `${m.name} climbs at sample ${i}`);
     }
@@ -258,19 +253,20 @@ test("bearing plates lie in the roof plane and are at least 400 mm square", () =
   const { normal, slope, across } = roofAxes(PITCH);
   const l = layout();
   const pads = buildPads(l, PITCH);
-  assert.equal(pads.length, 8);
+  const ends = [...l.tips.flat(), ...l.crown.tips];
+  assert.equal(pads.length, 12);
   assert.ok(TREE_PAD >= 0.4);
   pads.forEach((pad, i) => {
-    const tip = l.tips.flat()[i]!;
+    const tip = ends[i]!;
     assert.ok(pad.w >= 0.4 && pad.d >= 0.4, "400 x 400 mm or more");
     assert.deepEqual(pad.normal, normal);
     assert.deepEqual(pad.slope, slope);
     assert.deepEqual(pad.across, across);
     // The top face is on the underside plane: top-centre height matches roofY at its z.
     const top = [0, 1, 2].map((k) => pad.center[k]! + normal[k]! * (pad.t / 2));
-    assert.ok(Math.abs(top[0]! - tip.x) < 1e-9);
-    assert.ok(Math.abs(top[1]! - (T7.roofY(top[2]!) )) < 1e-6, "top face on the roof underside");
-    // The twig ends inside the plate footprint.
+    if (i < 8) assert.ok(Math.abs(top[0]! - tip.x) < 1e-9);
+    assert.ok(Math.abs(top[1]! - T7.roofY(top[2]!)) < 1e-6, "top face on the roof underside");
+    // The member ends inside the plate footprint.
     const end = [tip.x - pad.center[0], tip.y - pad.center[1], tip.z - pad.center[2]];
     assert.ok(Math.abs(end[0]! * across[0]! + end[1]! * across[1]! + end[2]! * across[2]!) < pad.w / 2);
     assert.ok(Math.abs(end[0]! * slope[0]! + end[1]! * slope[1]! + end[2]! * slope[2]!) < pad.d / 2);
@@ -287,50 +283,87 @@ test("bearing plates lie in the roof plane and are at least 400 mm square", () =
   }
 });
 
-test("crown: four struts from the rim to a steel hub under the roof centre, clear of the hatch", () => {
+test("crown: four separate pinwheel struts, no hub, nodes at 7 floors within 3 cm", () => {
   const l = layout();
+  assert.equal(TREE_STRUT_TWIST_DEG, 75);
+  assert.equal(TREE_STRUT_PAD_RHO, 1.5);
+  assert.equal(TREE_STRUT_PAD_BELOW, 0.05);
+  assert.equal(TREE_ROOF_HALF_T, 0.06);
+  assert.ok(Math.abs(T7.headY - (3.5 * 7 + 2.62)) < 1e-9, "head = 3.5·floors + 2.62");
   const members = buildTreeMembers(l, PITCH);
+  assert.ok(!members.some((m) => m.name.includes("hub") || (m as { kind: string }).kind === "hub"));
   const struts = members.filter((m) => m.kind === "strut");
   assert.equal(struts.length, 4);
+  const want = [
+    [[0, 27.12, 1.5], [1.449, 29.636, 0.381]],
+    [[1.5, 27.12, 0], [0.388, 28.583, -1.124]],
+    [[0, 27.12, -1.5], [-1.449, 29.191, -0.255]],
+    [[-1.5, 27.12, 0], [-0.388, 30.245, 1.25]],
+  ];
+  const signs: number[] = [];
   l.crown.feet.forEach((f, i) => {
+    const t = l.crown.tips[i]!;
+    const [wf, wt] = want[i]!;
     assert.ok(Math.abs(Math.hypot(f.x, f.z) - TREE_SHAFT_R) < 1e-9, `foot ${i} on the rim`);
-    assert.equal(f.y, T7.headY);
-  });
-  assert.deepEqual(
-    l.crown.feet.map((f) => [Math.round(f.x * 1000) / 1000 + 0, Math.round(f.z * 1000) / 1000 + 0]),
-    [[0, 1.5], [1.5, 0], [0, -1.5], [-1.5, 0]],
-  );
-  for (const s of struts) {
-    const last = s.pts[s.pts.length - 1]!;
-    assert.ok(Math.abs(last[1] - l.crown.capital.y) < 1e-9 && Math.abs(last[2] - l.crown.capital.z) < 1e-9);
-    // Foot sunk less than 0.12 m behind the rim point.
-    const first = s.pts[0]!;
+    assert.ok(Math.abs(f.y - T7.headY) < 1e-9);
+    assert.ok(Math.abs(f.x - wf![0]!) < 0.03 && Math.abs(f.y - wf![1]!) < 0.03 && Math.abs(f.z - wf![2]!) < 0.03, `foot ${i}`);
+    assert.ok(Math.abs(t.x - wt![0]!) < 0.03 && Math.abs(t.y - wt![1]!) < 0.03 && Math.abs(t.z - wt![2]!) < 0.03,
+      `pad ${i}: got (${t.x.toFixed(3)}, ${t.y.toFixed(3)}, ${t.z.toFixed(3)})`);
+    // Node is 0.05 m along the normal below the underside (recovered from roofY).
+    const { normal } = roofAxes(PITCH);
+    const planeDist = (t.y - T7.roofY(0)) * normal[1]! + t.z * normal[2]!;
+    assert.ok(Math.abs(planeDist + TREE_STRUT_PAD_BELOW) < 1e-3, `pad ${i} is 0.05 m under the roof`);
+    const rise = riseDeg(f, t);
+    assert.ok(rise >= TREE_MIN_RISE_DEG, `strut ${i} rises ${rise.toFixed(1)}`);
+    assert.ok(rise > 42 && rise < 63, `strut ${i} rise ${rise.toFixed(1)} in 43–62°`);
+    // Twist sense: 2D cross of the foot radius and the foot-to-pad plan vector.
+    const cross = f.x * (t.z - f.z) - f.z * (t.x - f.x);
+    signs.push(Math.sign(cross) || Math.sign(t.x - f.x));
+    const last = struts[i]!.pts[struts[i]!.pts.length - 1]!;
+    assert.ok(Math.abs(last[0] - t.x) < 1e-9 && Math.abs(last[1] - t.y) < 1e-9 && Math.abs(last[2] - t.z) < 1e-9);
+    const first = struts[i]!.pts[0]!;
     assert.ok(Math.hypot(first[0], first[2]) < TREE_SHAFT_R + 0.12 && T7.headY - first[1] < 0.12);
+    assert.ok(Math.min(...struts[i]!.r) >= 0.11 - 1e-9);
+  });
+  assert.ok(signs.every((g) => g === signs[0] && g !== 0), `same twist sense ${signs}`);
+  // Hatch: above head + 1.25 m, the strut surface stays 0.50 m from the hatch radius.
+  for (const s of struts) {
     s.pts.forEach((p, i) => {
-      if (p[1] - T7.headY > TREE_STRUT_HATCH_CLEAR_H) return;
-      const solid = Math.hypot(p[0], p[2]) - s.r[i]!;
-      assert.ok(solid >= TREE_HATCH_R - 0.02, `${s.name}@${i} clear of the hatch (${solid.toFixed(3)})`);
+      const gap = Math.hypot(p[0], p[2]) - s.r[i]! - TREE_HATCH_R;
+      if (p[1] - T7.headY > TREE_STRUT_HATCH_CLEAR_H) {
+        assert.ok(gap >= 0.5 - 0.03, `${s.name}@${i} hatch gap ${gap.toFixed(3)}`);
+      }
     });
-    assert.ok(Math.min(...s.r) >= 0.11 - 1e-9);
   }
-  // Hub: a steel drum of about 0.5 m, flat against the underside, below it.
-  const hub = hubArrays(l, PITCH);
-  const { normal } = roofAxes(PITCH);
-  let rMax = 0;
-  const cx = l.crown.capital.x;
-  for (let i = 0; i < hub.positions.length; i += 3) {
-    const p = [hub.positions[i]! - cx, hub.positions[i + 1]! - l.crown.capital.y, hub.positions[i + 2]! - l.crown.capital.z];
-    const along = p[0]! * normal[0]! + p[1]! * normal[1]! + p[2]! * normal[2]!;
-    assert.ok(along <= TREE_CAPITAL_DEPTH + 1e-6, "hub does not poke into the roof");
-    rMax = Math.max(rMax, Math.hypot(p[0]! - along * normal[0]!, p[1]! - along * normal[1]!, p[2]! - along * normal[2]!));
+});
+
+test("crown struts stay separate from each other and from the limbs", () => {
+  const members = buildTreeMembers(layout(), PITCH);
+  const struts = members.filter((m) => m.kind === "strut");
+  const tree = members.filter((m) => m.kind === "limb" || m.kind === "twig");
+  const gap = (a: (typeof members)[number], b: (typeof members)[number]): number => {
+    let best = Infinity;
+    for (let i = 0; i < a.pts.length; i++) {
+      for (let j = 0; j < b.pts.length; j++) {
+        const d = Math.hypot(a.pts[i]![0] - b.pts[j]![0], a.pts[i]![1] - b.pts[j]![1], a.pts[i]![2] - b.pts[j]![2]) - a.r[i]! - b.r[j]!;
+        if (d < best) best = d;
+      }
+    }
+    return best;
+  };
+  let ss = Infinity;
+  for (let i = 0; i < struts.length; i++) {
+    for (let j = i + 1; j < struts.length; j++) ss = Math.min(ss, gap(struts[i]!, struts[j]!));
   }
-  assert.ok(Math.abs(rMax * 2 - 0.5) < 0.02 && TREE_HUB_R * 2 === 0.5, `hub is about 0.5 m wide (${rMax * 2})`);
+  let st = Infinity;
+  for (const s of struts) for (const t of tree) st = Math.min(st, gap(s, t));
+  assert.ok(ss >= 0.15, `strut-strut gap ${ss.toFixed(3)}`);
+  assert.ok(st >= 0.15, `strut-tree gap ${st.toFixed(3)}`);
 });
 
 test("limbs stay clear of the hatch, the lift and the floor", () => {
   const l = layout();
   for (const m of buildTreeMembers(l, PITCH)) {
-    if (m.kind === "hub") continue;
     m.pts.forEach((p, i) => {
       const pr = Math.hypot(p[0], p[2]);
       // The hatch is trimmed at the lift head, so only the crown struts could meet it, and they are checked above.
@@ -369,9 +402,9 @@ test("uphill limbs are longer and steeper, downhill limbs shorter and flatter", 
   assert.ok(riseDeg(roots[0]!, forks[0]!) > riseDeg(roots[1]!, forks[1]!) + 10, "uphill limb is steeper");
 });
 
-test("tube, plate and hub data are finite, indexed in range, with outward unit normals", () => {
+test("tube and plate data are finite, indexed in range, with outward unit normals", () => {
   const l = layout();
-  for (const a of [treeArrays(l, PITCH), hubArrays(l, PITCH)]) {
+  for (const a of [treeArrays(l, PITCH)]) {
     const nv = a.positions.length / 3;
     assert.ok(nv > 100 && nv < 30000);
     assert.equal(a.normals.length, a.positions.length);
@@ -459,14 +492,13 @@ test("collar mesh data are finite, indexed in range, with outward unit normals",
   }
 });
 
-test("addAtriumTree: one merged timber mesh plus one steel hub, no spheres, shared CAD geometry never edited", () => {
+test("addAtriumTree: one merged timber mesh, no steel hub, no spheres, shared CAD geometry never edited", () => {
   const src = readFileSync(new URL("./stages.ts", import.meta.url), "utf8");
   const body = src.slice(src.indexOf("function addAtriumTree("), src.indexOf("/** Drop the CAD roof infill"));
   assert.ok(!/CreateSphere|CreateTube|MergeMeshes/.test(body), "built from our own vertex data");
   assert.ok(/build\("atrium-tree",.*m\.wood\)/.test(body));
-  assert.ok(/build\("atrium-hub",.*m\.steel\)/.test(body));
+  assert.ok(!/atrium-hub|hubArrays/.test(body), "no steel hub mesh");
   assert.ok(/build\("atrium-collar",.*m\.column\)/.test(body));
-  assert.ok(/steel: mk\("st-steel"/.test(src), "darker metal material exists");
   assert.ok(!/doNotSyncBoundingInfo|freezeWorldMatrix/.test(body), "bounding box stays live");
   const trim = src.slice(src.indexOf("function trimColumnAbove("), src.indexOf("function addAtriumTree("));
   assert.ok(/ExtractFromMesh\(mesh, true, true\)/.test(trim), "copies shared kit geometry before editing");
