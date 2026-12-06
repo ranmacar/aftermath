@@ -19,7 +19,9 @@
  *  4. Each twig ends on a tilted bearing plate lying in the roof plane.
  *  5. A crown of four straight struts runs from the shaft rim to a steel hub
  *     under the roof centre.
- *  6. No member bows. The organic feel is the root flare, the crotch swell
+ *  6. A concrete collar ring on the shaft at each distinct root height, 0.5 m
+ *     deep and 0.3 m proud of the wall, seats the limb feet.
+ *  7. No member bows. The organic feel is the root flare, the crotch swell
  *     and the collar.
  */
 
@@ -67,6 +69,10 @@ export const TREE_HUB_H = 0.3;
 export const TREE_CAPITAL_DEPTH = 0.15;
 /** Struts may not come closer than the hatch until this far above the lift head (m). */
 export const TREE_STRUT_HATCH_CLEAR_H = 1.25;
+/** Vertical depth of a concrete collar ring on the shaft (m). */
+export const TREE_COLLAR_DEPTH = 0.5;
+/** How far a collar stands proud of the shaft wall (m). */
+export const TREE_COLLAR_PROUD = 0.3;
 
 export type TreeTip = { x: number; z: number; y: number };
 
@@ -203,7 +209,7 @@ const SWELL_LEN = 0.4;
 const COLLAR = 0.1;
 const COLLAR_LEN = 0.3;
 const collarAt = (s: number): number => 1 + COLLAR * (1 - smooth(s / COLLAR_LEN));
-/** How far a limb centreline is buried into the shaft wall (m). */
+/** How far a limb centreline is buried into the collar, from the outer face (m). */
 const ROOT_SINK = 0.22;
 /** Length of the corbel flare, from the wall face out along the limb (m). */
 const FLARE_LEN = 0.5;
@@ -294,9 +300,9 @@ export function buildTreeMembers(layout: TreeLayout, pitchDeg = 35): TreeMember[
     const root = tip3(layout.roots[i]!);
     const node = tip3(fk);
     const radial = unit([root[0], 0, root[2]]);
-    // Bury the foot in the shaft wall so the cap is hidden and the flare
-    // reads as a corbel springing from the pier.
-    const start = sub(root, mul(radial, ROOT_SINK));
+    // Bury the foot in the collar so the cap is hidden and the flare
+    // reads as a corbel springing from the ring, not the bare shaft wall.
+    const start = add(root, mul(radial, TREE_COLLAR_PROUD - ROOT_SINK));
     {
       const pts = straight(start, node);
       const d = arcLengths(pts);
@@ -529,6 +535,97 @@ export function padArrays(pad: TreePad): TubeArrays {
     else out.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
   }
   return out;
+}
+
+export type TreeCollar = {
+  /** Mid-height of the ring, on a root (m). */
+  y: number;
+  rInner: number;
+  rOuter: number;
+  depth: number;
+};
+
+/**
+ * One concrete ring per distinct root height, centred on that height so the
+ * rings follow the same drop logic as the roots and scale with the storey count.
+ */
+export function buildCollars(layout: TreeLayout, shaftR = TREE_SHAFT_R): TreeCollar[] {
+  const ys: number[] = [];
+  for (const r of layout.roots) {
+    if (!ys.some((y) => Math.abs(y - r.y) < 1e-6)) ys.push(r.y);
+  }
+  ys.sort((a, b) => b - a);
+  return ys.map((y) => ({
+    y,
+    rInner: shaftR,
+    rOuter: shaftR + TREE_COLLAR_PROUD,
+    depth: TREE_COLLAR_DEPTH,
+  }));
+}
+
+/** How far the mesh bites into the shaft, to hide the inner seam (m). */
+const COLLAR_BITE = 0.02;
+
+/**
+ * Solid annular cylinder for one collar. Index order follows the same Babylon
+ * winding as the tubes (outward normal = −(b−a)×(c−a)).
+ */
+export function collarArrays(c: TreeCollar, tess = 48): TubeArrays {
+  const out: TubeArrays = { positions: [], normals: [], uvs: [], indices: [] };
+  const y0 = c.y - c.depth / 2;
+  const y1 = c.y + c.depth / 2;
+  const ri = c.rInner - COLLAR_BITE;
+  const ro = c.rOuter;
+  const at = (r: number, y: number, ang: number): V3 => [Math.sin(ang) * r, y, Math.cos(ang) * r];
+  const addFace = (corners: V3[], n: V3, uv: [number, number][]): void => {
+    const nn = unit(n);
+    const base = out.positions.length / 3;
+    corners.forEach((q, k) => {
+      out.positions.push(q[0], q[1], q[2]);
+      out.normals.push(nn[0], nn[1], nn[2]);
+      out.uvs.push(uv[k]![0], uv[k]![1]);
+    });
+    const e1 = sub(corners[1]!, corners[0]!);
+    const e2 = sub(corners[2]!, corners[0]!);
+    const g = mul(cross(e1, e2), -1);
+    if (dot(g, nn) > 0) out.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    else out.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+  };
+  for (let j = 0; j < tess; j++) {
+    const a0 = (j / tess) * Math.PI * 2;
+    const a1 = ((j + 1) / tess) * Math.PI * 2;
+    const u0 = j / tess;
+    const u1 = (j + 1) / tess;
+    const nOut = unit([Math.sin((a0 + a1) / 2), 0, Math.cos((a0 + a1) / 2)]);
+    addFace(
+      [at(ro, y0, a0), at(ro, y0, a1), at(ro, y1, a1), at(ro, y1, a0)],
+      nOut,
+      [[u0, 0], [u1, 0], [u1, 1], [u0, 1]],
+    );
+    addFace(
+      [at(ri, y0, a0), at(ri, y1, a0), at(ri, y1, a1), at(ri, y0, a1)],
+      mul(nOut, -1),
+      [[u0, 0], [u0, 1], [u1, 1], [u1, 0]],
+    );
+    addFace(
+      [at(ri, y1, a0), at(ro, y1, a0), at(ro, y1, a1), at(ri, y1, a1)],
+      [0, 1, 0],
+      [[u0, 0], [u0, 1], [u1, 1], [u1, 0]],
+    );
+    addFace(
+      [at(ri, y0, a0), at(ri, y0, a1), at(ro, y0, a1), at(ro, y0, a0)],
+      [0, -1, 0],
+      [[u0, 0], [u1, 0], [u1, 1], [u0, 1]],
+    );
+  }
+  return out;
+}
+
+/** Both (or one) collar rings as a single set of arrays. */
+export function collarsArrays(layout: TreeLayout, shaftR = TREE_SHAFT_R): TubeArrays {
+  const all: TubeArrays = { positions: [], normals: [], uvs: [], indices: [] };
+  for (const c of buildCollars(layout, shaftR)) concat(all, collarArrays(c));
+  return all;
 }
 
 function concat(all: TubeArrays, t: TubeArrays): void {

@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   TREE_CAPITAL_DEPTH,
+  TREE_COLLAR_DEPTH,
+  TREE_COLLAR_PROUD,
   TREE_DOWNHILL_ABOVE_FLOOR,
   TREE_GLASS_MARGIN,
   TREE_HATCH_R,
@@ -17,8 +19,11 @@ import {
   TREE_STRUT_HATCH_CLEAR_H,
   TREE_TIP_INSET,
   TREE_UPHILL_DROP,
+  buildCollars,
   buildPads,
   buildTreeMembers,
+  collarArrays,
+  collarsArrays,
   hubArrays,
   layoutTreeTips,
   nodeResultant,
@@ -333,14 +338,17 @@ test("limbs stay clear of the hatch, the lift and the floor", () => {
         assert.ok(pr - m.r[i]! > TREE_HATCH_R + 0.15, `${m.name}@${i} clear of the hatch`);
         assert.ok(p[1] - m.r[i]! > T7.floorTop + 0.2, `${m.name}@${i} above the floor`);
       }
-      // Only a buried corbel foot may enter the shaft; everything else stays outside it.
-      if (pr < TREE_SHAFT_R - 0.01 && m.kind === "limb") {
+      // Limb feet sit in the collar; nothing else enters the shaft.
+      if (m.kind === "limb" && i === 0) {
         const root = l.roots[Number(m.name.slice(-1))]!;
-        assert.ok(Math.hypot(p[0] - root.x, p[1] - root.y, p[2] - root.z) < 0.35, `${m.name}@${i} inside the shaft`);
+        assert.ok(pr > TREE_SHAFT_R && pr < TREE_SHAFT_R + TREE_COLLAR_PROUD, `${m.name} foot inside the ring`);
+        assert.ok(Math.abs(p[1] - root.y) <= TREE_COLLAR_DEPTH / 2, `${m.name} foot in the collar band`);
+      } else if (m.kind !== "strut" && pr < TREE_SHAFT_R - 0.01) {
+        assert.fail(`${m.name}@${i} enters the shaft`);
       }
     });
   }
-  // Whole timber mesh stays above the atrium floor and outside the lift car shaft except the buried feet.
+  // Whole timber mesh stays above the atrium floor; feet are seated in the collar.
   const a = treeArrays(l, PITCH);
   let lowest = Infinity;
   for (let i = 1; i < a.positions.length; i += 3) lowest = Math.min(lowest, a.positions[i]!);
@@ -380,12 +388,84 @@ test("tube, plate and hub data are finite, indexed in range, with outward unit n
   for (const pad of buildPads(l, PITCH)) assert.ok(windingAgreement(padArrays(pad)) > 0.999, "plate faces outward");
 });
 
+test("concrete collar rings sit at the root heights and scale with the storey count", () => {
+  assert.equal(TREE_COLLAR_DEPTH, 0.5);
+  assert.ok(Math.abs(TREE_COLLAR_PROUD - 0.3) < 1e-9);
+  for (const floors of [1, 3, 7]) {
+    const t = tower(floors);
+    const l = layoutFor(t);
+    const collars = buildCollars(l);
+    const rootYs = [...new Set(l.roots.map((r) => r.y))].sort((a, b) => b - a);
+    assert.equal(collars.length, rootYs.length);
+    collars.forEach((c, i) => {
+      assert.ok(Math.abs(c.y - rootYs[i]!) < 1e-9, `${floors}F ring ${i} at a root height`);
+      assert.equal(c.rInner, TREE_SHAFT_R);
+      assert.ok(Math.abs(c.rOuter - (TREE_SHAFT_R + TREE_COLLAR_PROUD)) < 1e-9);
+      assert.equal(c.depth, TREE_COLLAR_DEPTH);
+    });
+  }
+  const at7 = buildCollars(layout());
+  assert.equal(at7.length, 2);
+  assert.ok(Math.abs(at7[0]!.y - 26.32) < 0.03, `uphill ring ${at7[0]!.y}`);
+  assert.ok(Math.abs(at7[1]!.y - 24.82) < 0.03, `downhill ring ${at7[1]!.y}`);
+  // Cap mode: both roots share one height, so there is a single ring.
+  const cap = buildCollars(layoutFor(T7, T7.headY));
+  assert.equal(cap.length, 1);
+  assert.equal(cap[0]!.y, T7.headY);
+});
+
+test("each limb root is seated in its collar band", () => {
+  for (const floors of [1, 3, 7]) {
+    const t = tower(floors);
+    const l = layoutFor(t);
+    const collars = buildCollars(l);
+    for (const r of l.roots) {
+      const c = collars.find((q) => Math.abs(q.y - r.y) < 1e-6);
+      assert.ok(c, `${floors}F root at y=${r.y} has a ring`);
+      assert.ok(Math.abs(r.y - c!.y) <= c!.depth / 2, "root mid-height is in the band");
+      const pr = Math.hypot(r.x, r.z);
+      assert.ok(pr >= c!.rInner - 1e-9 && pr <= c!.rOuter + 1e-9, "root sits in the ring radially");
+    }
+    for (const m of buildTreeMembers(l, PITCH).filter((q) => q.kind === "limb")) {
+      const foot = m.pts[0]!;
+      const pr = Math.hypot(foot[0], foot[2]);
+      const c = collars.find((q) => Math.abs(q.y - foot[1]) <= q.depth / 2 + 0.02);
+      assert.ok(c, `${m.name} foot is in a collar band`);
+      assert.ok(pr > c!.rInner && pr < c!.rOuter, `${m.name} foot is inside the ring, not on the bare wall`);
+    }
+  }
+});
+
+test("collar mesh data are finite, indexed in range, with outward unit normals", () => {
+  const a = collarsArrays(layout());
+  const nv = a.positions.length / 3;
+  assert.ok(nv > 100 && nv < 20000);
+  assert.equal(a.normals.length, a.positions.length);
+  assert.equal(a.uvs.length, nv * 2);
+  assert.ok(a.positions.every(Number.isFinite) && a.normals.every(Number.isFinite));
+  assert.ok(a.indices.every((i) => i >= 0 && i < nv));
+  for (let i = 0; i < a.normals.length; i += 3) {
+    assert.ok(Math.abs(Math.hypot(a.normals[i]!, a.normals[i + 1]!, a.normals[i + 2]!) - 1) < 1e-6);
+  }
+  for (const c of buildCollars(layout())) {
+    assert.ok(windingAgreement(collarArrays(c)) > 0.999, "collar faces outward");
+    const mesh = collarArrays(c);
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const y = mesh.positions[i + 1]!;
+      const pr = Math.hypot(mesh.positions[i]!, mesh.positions[i + 2]!);
+      assert.ok(y >= c.y - c.depth / 2 - 1e-9 && y <= c.y + c.depth / 2 + 1e-9);
+      assert.ok(pr <= c.rOuter + 1e-9 && pr >= c.rInner - 0.03);
+    }
+  }
+});
+
 test("addAtriumTree: one merged timber mesh plus one steel hub, no spheres, shared CAD geometry never edited", () => {
   const src = readFileSync(new URL("./stages.ts", import.meta.url), "utf8");
   const body = src.slice(src.indexOf("function addAtriumTree("), src.indexOf("/** Drop the CAD roof infill"));
   assert.ok(!/CreateSphere|CreateTube|MergeMeshes/.test(body), "built from our own vertex data");
   assert.ok(/build\("atrium-tree",.*m\.wood\)/.test(body));
   assert.ok(/build\("atrium-hub",.*m\.steel\)/.test(body));
+  assert.ok(/build\("atrium-collar",.*m\.column\)/.test(body));
   assert.ok(/steel: mk\("st-steel"/.test(src), "darker metal material exists");
   assert.ok(!/doNotSyncBoundingInfo|freezeWorldMatrix/.test(body), "bounding box stays live");
   const trim = src.slice(src.indexOf("function trimColumnAbove("), src.indexOf("function addAtriumTree("));

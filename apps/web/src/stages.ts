@@ -19,7 +19,7 @@ import {
 import { POD, TOWER_SPEC } from "./placements";
 import { spawnHabitatCrowd } from "./crowd";
 import { markAnimated } from "./animated";
-import { hubArrays, layoutTreeTips, treeArrays, type TubeArrays } from "./atrium-tree";
+import { collarsArrays, hubArrays, layoutTreeTips, treeArrays, type TubeArrays } from "./atrium-tree";
 import { mergeStaticProps, meshToRootMatrix } from "./merge-static";
 import {
   cadAssetReady,
@@ -3809,10 +3809,12 @@ function trimColumnAbove(scene: Scene, parent: TransformNode, topY: number): voi
  * atrium-tree.ts, the structurally checked "R4" layout). Four straight limbs
  * spring from the lift shaft rim, each forking into two twigs that end on
  * square bearing plates on the roof underside. A crown of four struts runs from
- * the rim to a steel hub under the roof centre. Tips are mirror-symmetric about
+ * the rim to a steel hub under the roof centre. Concrete collar rings on the
+ * shaft at the root heights seat the limb feet. Tips are mirror-symmetric about
  * the pitch plane and forks sit where the funicular resultants say. Timber is
- * one merged mesh, the hub a second one in steel; both are built from fresh
- * vertex data (no shared geometry is touched).
+ * one merged mesh, the hub a second one in steel, the collars a third in the
+ * shaft concrete; all are built from fresh vertex data (no shared geometry is
+ * touched).
  */
 function addAtriumTree(
   scene: Scene,
@@ -3847,6 +3849,7 @@ function addAtriumTree(
   };
   build("atrium-tree", treeArrays(layout, POD.solarPitchDeg), m.wood);
   build("atrium-hub", hubArrays(layout, POD.solarPitchDeg), m.steel);
+  build("atrium-collar", collarsArrays(layout, CORE_D / 2), m.column);
 }
 
 /** Drop the CAD roof infill (plaster up the slope). The atrium glass replaces it. */
