@@ -19,7 +19,7 @@ import {
 import { POD, TOWER_SPEC } from "./placements";
 import { spawnHabitatCrowd } from "./crowd";
 import { markAnimated } from "./animated";
-import { layoutTreeTips, treeArrays } from "./atrium-tree";
+import { hubArrays, layoutTreeTips, treeArrays, type TubeArrays } from "./atrium-tree";
 import { mergeStaticProps, meshToRootMatrix } from "./merge-static";
 import {
   cadAssetReady,
@@ -140,6 +140,7 @@ function mats(scene: Scene, bab: Bab) {
     solar: mk("st-solar", 0.04, 0.07, 0.14, 0.5, 72),
     solarFrame: mk("st-solar-f", 0.4, 0.42, 0.44, 0.26, 36),
     wood: mk("st-wood", 0.42, 0.3, 0.16, 0.04, 8),
+    steel: mk("st-steel", 0.2, 0.21, 0.23, 0.5, 40),
     dirt: mk("st-dirt", 0.34, 0.26, 0.16, 0.02, 4),
     soil: mk("st-soil", 0.3, 0.22, 0.13, 0.02, 4),
     crop: mk("st-crop", 0.26, 0.44, 0.18, 0.03, 8),
@@ -3698,7 +3699,7 @@ function addAtrium(
   }
 
   // Tree-like support from the lift head up to the roof underside.
-  addAtriumTree(scene, bab, parent, m, mode === "full" ? floorTop + 2.8 : floorTop, roofUnder);
+  addAtriumTree(scene, bab, parent, m, mode === "full" ? floorTop + 2.8 : floorTop, mode === "full" ? floorTop : undefined, roofUnder);
 
   // Glow shell just inside the glass.
   ribbon(
@@ -3805,12 +3806,13 @@ function trimColumnAbove(scene: Scene, parent: TransformNode, topY: number): voi
 
 /**
  * Dendriform support under the pitched roof (layout and member geometry in
- * atrium-tree.ts). Four limbs spring from the rim of the lift shaft, each
- * splitting into two twigs, eight bearing pads on the roof underside in all.
- * Tips are mirror-symmetric about the pitch plane, forks sit where the
- * funicular resultants say, radii follow da Vinci, and every crotch is the
- * parent swelling into its children. One merged mesh per tower built from
- * fresh vertex data (no shared geometry is touched).
+ * atrium-tree.ts, the structurally checked "R4" layout). Four straight limbs
+ * spring from the lift shaft rim, each forking into two twigs that end on
+ * square bearing plates on the roof underside. A crown of four struts runs from
+ * the rim to a steel hub under the roof centre. Tips are mirror-symmetric about
+ * the pitch plane and forks sit where the funicular resultants say. Timber is
+ * one merged mesh, the hub a second one in steel; both are built from fresh
+ * vertex data (no shared geometry is touched).
  */
 function addAtriumTree(
   scene: Scene,
@@ -3818,6 +3820,7 @@ function addAtriumTree(
   parent: TransformNode,
   m: ReturnType<typeof mats>,
   baseY: number,
+  floorY: number | undefined,
   roofUnder: (a: number, r: number) => number,
 ): void {
   if (!bab.Vector3) return;
@@ -3827,19 +3830,23 @@ function addAtriumTree(
     // Roof slab is 0.12 thick: its real underside sits halfT/cos below the mid-plane.
     return roofUnder(Math.PI / 2, z) + ROOF_CLEAR + 0.06 * Math.cos(ang) - 0.06 / Math.cos(ang);
   };
-  const layout = layoutTreeTips(roofY, baseY, POD.solarPitchDeg, FACADE_R, CORE_D / 2);
+  // With no lift (cap mode) there is no wall to start lower on: roots stay at baseY.
+  const layout = layoutTreeTips(roofY, baseY, POD.solarPitchDeg, FACADE_R, CORE_D / 2, floorY ?? baseY);
   trimColumnAbove(scene, parent, baseY);
-  const a = treeArrays(layout, POD.solarPitchDeg);
-  const vd = new VertexData();
-  vd.positions = a.positions;
-  vd.normals = a.normals;
-  vd.uvs = a.uvs;
-  vd.indices = a.indices;
-  const tree = new Mesh("atrium-tree", scene);
-  vd.applyToMesh(tree);
-  tree.material = m.wood;
-  tree.parent = parent;
-  tree.isPickable = false;
+  const build = (name: string, a: TubeArrays, material: typeof m.wood): void => {
+    const vd = new VertexData();
+    vd.positions = a.positions;
+    vd.normals = a.normals;
+    vd.uvs = a.uvs;
+    vd.indices = a.indices;
+    const mesh = new Mesh(name, scene);
+    vd.applyToMesh(mesh);
+    mesh.material = material;
+    mesh.parent = parent;
+    mesh.isPickable = false;
+  };
+  build("atrium-tree", treeArrays(layout, POD.solarPitchDeg), m.wood);
+  build("atrium-hub", hubArrays(layout, POD.solarPitchDeg), m.steel);
 }
 
 /** Drop the CAD roof infill (plaster up the slope). The atrium glass replaces it. */
