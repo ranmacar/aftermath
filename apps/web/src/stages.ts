@@ -3768,11 +3768,12 @@ function addAtrium(
 }
 
 /**
- * The hatch column (grey, 1 m) rises past the lift head toward the roof. Inside
- * the atrium the timber trunk takes over from the head, so cut every column
- * mesh of this tower off at `topY` (tower-local). CAD parts are clones that
- * share one Geometry, so the column is rebuilt as a fresh mesh from copied
- * vertices instead of editing the shared data in place.
+ * The hatch column (grey, 1 m) would otherwise rise past the lift head toward
+ * the roof. The timber ribs take the roof loads from the shaft rim, so cut
+ * every column mesh of this tower off at `topY` (tower-local) and leave the
+ * atrium clear. CAD parts are clones that share one Geometry, so the column
+ * is rebuilt as a fresh mesh from copied vertices instead of editing the
+ * shared data in place.
  */
 function trimColumnAbove(scene: Scene, parent: TransformNode, topY: number): void {
   parent.computeWorldMatrix(true);
@@ -3804,12 +3805,12 @@ function trimColumnAbove(scene: Scene, parent: TransformNode, topY: number): voi
 
 /**
  * Dendriform support under the pitched roof (layout and member geometry in
- * atrium-tree.ts). A short trunk rises from the lift head and forks into four
- * limbs; each limb splits into two twigs, eight bearing pads on the roof
- * underside in all. Tips are mirror-symmetric about the pitch plane, forks
- * sit where the funicular resultants say, radii follow da Vinci, and every
- * crotch is the parent swelling into its children. One merged mesh per tower
- * built from fresh vertex data (no shared geometry is touched).
+ * atrium-tree.ts). Four limbs spring from the rim of the lift shaft, each
+ * splitting into two twigs, eight bearing pads on the roof underside in all.
+ * Tips are mirror-symmetric about the pitch plane, forks sit where the
+ * funicular resultants say, radii follow da Vinci, and every crotch is the
+ * parent swelling into its children. One merged mesh per tower built from
+ * fresh vertex data (no shared geometry is touched).
  */
 function addAtriumTree(
   scene: Scene,
@@ -3826,7 +3827,7 @@ function addAtriumTree(
     // Roof slab is 0.12 thick: its real underside sits halfT/cos below the mid-plane.
     return roofUnder(Math.PI / 2, z) + ROOF_CLEAR + 0.06 * Math.cos(ang) - 0.06 / Math.cos(ang);
   };
-  const layout = layoutTreeTips(roofY, baseY, POD.solarPitchDeg, FACADE_R);
+  const layout = layoutTreeTips(roofY, baseY, POD.solarPitchDeg, FACADE_R, CORE_D / 2);
   trimColumnAbove(scene, parent, baseY);
   const a = treeArrays(layout, POD.solarPitchDeg);
   const vd = new VertexData();
