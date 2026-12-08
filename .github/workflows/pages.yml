@@ -134,7 +134,7 @@ jobs:
           const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
           const row = (v, label) => `<li><a href="${esc(v.path)}">${esc(label)}</a> <small>${esc(v.packageVersion)} · ${esc(v.ref)} @ ${esc((v.sha || '').slice(0, 7))} · ${esc(v.builtAt.slice(0, 10))}</small></li>`;
           const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-          <title>Aftermath versions</title><link rel="icon" href="data:,">
+          <html lang="en"><meta name="robots" content="noindex, follow"><title>Aftermath versions</title><link rel="icon" href="data:,">
           <style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;background:#12160f;color:#dfe8cf}a{color:#c6e27a}small{color:#8a9579}</style>
           <h1>Aftermath: deployed versions</h1><ul>
           ${data.latest ? row(data.latest, 'latest (main)') : ''}

@@ -12,6 +12,7 @@ export const LANG_META = {
 const en = {
   skip: 'Skip to content', navThemes: 'Themes', navProgress: 'Progress', navPlay: 'Play the demo', langLabel: 'Language',
   progressTag: 'EN', progressNote: '', // English pages need no note
+  homeTitle: 'Aftermath: a slow browser game on the real map',
   desc: 'A slow browser game on the real map. Wake a buried seed pod, grow a tower, and tend one hex of land until it feeds people again.',
   footIssue: 'Early and built in the open. Found a bug or have an idea?', footIssueLink: 'Open an issue on GitHub',
   footLicence: 'Code {mit} · story, art and docs CC BY-SA 4.0 · hardware designs CERN-OHL-S-2.0 ·', footSource: 'Source on GitHub',
@@ -63,6 +64,7 @@ const en = {
 const de = {
   skip: 'Zum Inhalt springen', navThemes: 'Themen', navProgress: 'Fortschritt', navPlay: 'Demo spielen', langLabel: 'Sprache',
   progressTag: 'EN', progressNote: ' (auf Englisch)',
+  homeTitle: 'Aftermath: ein langsames Browserspiel auf der echten Karte',
   desc: 'Ein langsames Browserspiel auf der echten Karte. Weck eine vergrabene Saatkapsel, lass einen Turm wachsen und pflege ein Hexfeld, bis es wieder Menschen ernährt.',
   footIssue: 'Noch früh und offen entwickelt. Bug gefunden oder eine Idee?', footIssueLink: 'Eröffne ein Issue auf GitHub',
   footLicence: 'Code {mit} · Geschichte, Kunst und Doku CC BY-SA 4.0 · Hardware-Entwürfe CERN-OHL-S-2.0 ·', footSource: 'Quellcode auf GitHub',
@@ -113,6 +115,7 @@ const de = {
 const sk = {
   skip: 'Preskočiť na obsah', navThemes: 'Témy', navProgress: 'Vývoj', navPlay: 'Zahrať si demo', langLabel: 'Jazyk',
   progressTag: 'EN', progressNote: ' (v angličtine)',
+  homeTitle: 'Aftermath: pomalá prehliadačová hra na skutočnej mape',
   desc: 'Pomalá prehliadačová hra na skutočnej mape. Prebuďte pochovanú semennú kapsulu, nechajte vyrásť vežu a starajte sa o jeden hex pôdy, kým opäť neuživí ľudí.',
   footIssue: 'Zatiaľ v ranom štádiu, vyvíjané otvorene. Našli ste chybu alebo máte nápad?', footIssueLink: 'Otvorte issue na GitHube',
   footLicence: 'Kód {mit} · príbeh, grafika a dokumenty CC BY-SA 4.0 · návrhy hardvéru CERN-OHL-S-2.0 ·', footSource: 'Zdrojový kód na GitHube',

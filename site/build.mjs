@@ -11,6 +11,7 @@ const SITE = arg('--site', 'https://aftermath.arbolis.tv');
 const REPO = 'https://github.com/ranmacar/aftermath';
 const out = path.join(root, 'site/dist'); fs.rmSync(out, {recursive:true, force:true}); fs.mkdirSync(out, {recursive:true});
 const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const attr = s => esc(s).replace(/"/g, '&quot;'); // for double-quoted attribute values (a lede can contain "quotes")
 const THEMES = ['stewardship','sanctuary-not-conquest','tree-habitats-agroforestry','resilience-seed-pods','long-game','open-design'];
 const prefix = l => l === 'en' ? '' : `${l}/`; // English stays at the root: /aftermath/, /aftermath/themes/<id>/
 // Translator notes in the docs are one-line HTML comments; they never reach the page.
@@ -76,21 +77,33 @@ const footer = (L, home) => { const S = STR[L];
   return `<footer><p>${S.footIssue} <a href="${REPO}/issues">${S.footIssueLink}</a>.</p>
 <p>${home ? '' : `${fill(S.footLicence, {mit: `<a href="${REPO}/blob/main/LICENSE">MIT</a>`})} `}<a href="${REPO}">${S.footSource}</a></p></footer>`; };
 // url: path under the language root; alt: false for pages that exist in English only (no hreflang set).
-const page = (L, t, body, cur='', {before='', home=false, desc, url='', image='hero', translated=true}={}) => { const S = STR[L], lb = `${BASE}${prefix(L)}`;
+const page = (L, t, body, cur='', {before='', home=false, desc, url='', image='hero', translated=true, extraHead=''}={}) => { const S = STR[L], lb = `${BASE}${prefix(L)}`;
   desc ??= S.desc;
   const alts = translated ? LANGS.map(l => ({l, rel: `${prefix(l)}${url}`})) : [];
   alts.forEach(a => alternatesToCheck.push({from: `${prefix(L)}${url}`, rel: a.rel.endsWith('/') || a.rel === '' ? `${a.rel}index.html` : a.rel}));
   return `<!doctype html><html lang="${L}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(t)}</title>
-<meta name="description" content="${esc(desc)}"><meta name="theme-color" content="#18201B">
+<meta name="description" content="${attr(desc)}"><meta name="theme-color" content="#18201B">
 <link rel="canonical" href="${SITE}${lb}${url}">
 ${alts.map(a => `<link rel="alternate" hreflang="${a.l}" href="${SITE}${BASE}${a.rel}">`).join('')}${alts.length ? `<link rel="alternate" hreflang="x-default" href="${SITE}${BASE}${url}">` : ''}
 <meta property="og:type" content="website"><meta property="og:site_name" content="Aftermath"><meta property="og:locale" content="${LANG_META[L].locale}">${alts.filter(a => a.l !== L).map(a => `<meta property="og:locale:alternate" content="${LANG_META[a.l].locale}">`).join('')}
-<meta property="og:title" content="${esc(t)}"><meta property="og:description" content="${esc(desc)}">
+<meta property="og:title" content="${attr(t)}"><meta property="og:description" content="${attr(desc)}">
 <meta property="og:url" content="${SITE}${lb}${url}"><meta property="og:image" content="${SITE}${BASE}art/${image}.png">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="${FAVICON}"><link rel="stylesheet" href="${BASE}style.css">${redirect}</head><body>${nav(L, cur, translated ? url : null)}${before}<main id="main">${body}</main>
+<meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1600"><meta property="og:image:height" content="900"><meta property="og:image:alt" content="${attr(S.alt[image] ?? S.alt.hero)}">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${attr(t)}"><meta name="twitter:description" content="${attr(desc)}"><meta name="twitter:image" content="${SITE}${BASE}art/${image}.png"><meta name="twitter:image:alt" content="${attr(S.alt[image] ?? S.alt.hero)}">
+${extraHead}<link rel="icon" href="${FAVICON}"><link rel="stylesheet" href="${BASE}style.css">${redirect}</head><body>${nav(L, cur, translated ? url : null)}${before}<main id="main">${body}</main>
 ${footer(L, home)}</body></html>`; };
+// Structured data for the landing pages: the site and the game. Only facts that are on the page itself.
+const jsonLd = L => { const S = STR[L], home = `${SITE}${BASE}${prefix(L)}`;
+  const data = {'@context': 'https://schema.org', '@graph': [
+    {'@type': 'WebSite', '@id': `${home}#website`, url: home, name: 'Aftermath', description: S.desc, inLanguage: L},
+    {'@type': 'VideoGame', '@id': `${home}#game`, url: home, name: 'Aftermath', description: S.desc, inLanguage: L,
+     genre: 'Simulation', gamePlatform: 'Web browser', applicationCategory: 'Game', operatingSystem: 'Any (web browser)',
+     playMode: 'SinglePlayer', image: `${SITE}${BASE}art/hero.png`, isAccessibleForFree: true,
+     potentialAction: {'@type': 'PlayAction', target: `${SITE}${playUrl(L)}`}},
+  ]};
+  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`; };
+
 // Art: Paula's placeholders (site/art/*.png). Alt text describes the picture; replace with renders later.
 const art = (L, slot, {eager=false, decorative=false}={}) => `<figure class="art" data-art-slot="${slot}"><picture><source type="image/webp" srcset="${BASE}art/${slot}.webp"><img src="${BASE}art/${slot}.png" alt="${decorative ? '' : esc(STR[L].alt[slot])}" width="1600" height="900" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'}></picture></figure>`;
 
@@ -125,7 +138,7 @@ function buildLanguage(L) {
 <p class="lead">${lead}</p></div>${art(L, 'hero',{eager:true})}</section></div>`;
   const en = L === 'en', enTag = en ? '' : ` <span class="lang-tag" lang="en">${S.progressTag}</span>`;
   const links = {build: playUrl(L, '?mode=walk&map=free'), farm: playUrl(L, '?mode=habitat&map=free'), loop: playUrl(L, '?mode=loop&map=free')};
-  write(`${prefix(L)}index.html`, page(L, 'Aftermath', `
+  write(`${prefix(L)}index.html`, page(L, S.homeTitle, `
 <section id="demo"><h2>${S.demoH}</h2>
 <p>${S.demoIntro}</p><ul><li>${S.demo1}</li><li>${S.demo2}</li><li>${fill(S.demo3, links)}</li><li>${fill(S.demo4, links)}</li></ul>
 <p>${fill(S.demoLoop, links)}</p>
@@ -148,7 +161,7 @@ ${themes.map(t=>`<li class="card">${art(L, 'theme-'+t.id,{decorative:true})}<h3>
 <section id="about"><h2>${S.aboutH}</h2>${about}</section>
 ${NOVELS ? `<section id="novels" class="night" data-slot="arbolis-novels"><h2>${S.novelsH}</h2><p>${S.novelsP}</p><ul class="novel-links"></ul></section>` : ''}
 <section id="licences"><h2>${S.licH}</h2>
-<p>${S.licP}</p><p>${GH}</p></section>`, '', {before: hero, home: true, url: ''}));
+<p>${S.licP}</p><p>${GH}</p></section>`, '', {before: hero, home: true, url: '', extraHead: jsonLd(L)}));
 
   // themes: H1 from the markdown, full-width art, all-themes list and a Play link at the end
   themes.forEach(t => {
@@ -186,6 +199,31 @@ write('cad-preview.html', `<!doctype html><meta charset="utf-8"><title>Moved</ti
 <p><a href="${PLAY}cad-preview.html">CAD preview moved here</a></p>`);
 fs.copyFileSync(path.join(root,'site/style.css'), path.join(out,'style.css'));
 for (const d of ['fonts','art']) fs.cpSync(path.join(root,'site',d), path.join(out,d), {recursive:true, filter: f => !f.endsWith('.py')});
+
+// --- sitemap.xml: the landing and theme pages in all languages (with hreflang alternates) and the English progress page.
+// Absolute URLs use SITE, so a domain move only changes --site. The demo (/play/) is left out on purpose (see site/README.md).
+{
+  const xesc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const abs = rel => `${SITE}${BASE}${rel}`;
+  const groups = ['', ...THEMES.map(id => `themes/${id}/`)];
+  const entries = [];
+  for (const g of groups) for (const l of LANGS) {
+    const alts = LANGS.map(o => `<xhtml:link rel="alternate" hreflang="${o}" href="${xesc(abs(prefix(o) + g))}"/>`).join('')
+      + `<xhtml:link rel="alternate" hreflang="x-default" href="${xesc(abs(g))}"/>`;
+    entries.push(`<url><loc>${xesc(abs(prefix(l) + g))}</loc>${alts}</url>`);
+  }
+  entries.push(`<url><loc>${xesc(abs('progress/'))}</loc></url>`);
+  write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${entries.join('\n')}\n</urlset>\n`);
+  // robots.txt only counts at the host root. The site is served from the root of https://aftermath.arbolis.tv, so this file is at /robots.txt and crawlers read it.
+  write('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${SITE}${BASE}sitemap.xml\n`);
+  // Custom 404 (GitHub Pages serves /404.html from the root of the published site for any missing path).
+  const nf = {en: {t: 'Page not found · Aftermath', h: 'This page does not exist.', p: 'The link may be old or mistyped.', home: 'Go to the Aftermath home page'},
+              de: {t: 'Seite nicht gefunden · Aftermath', h: 'Diese Seite gibt es nicht.', p: 'Der Link ist vielleicht alt oder falsch geschrieben.', home: 'Zur Startseite von Aftermath'},
+              sk: {t: 'Stránka sa nenašla · Aftermath', h: 'Táto stránka neexistuje.', p: 'Odkaz je možno starý alebo nesprávne napísaný.', home: 'Prejsť na úvodnú stránku Aftermath'}};
+  write('404.html', `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${nf.en.t}</title><meta name="robots" content="noindex"><link rel="icon" href="${FAVICON}"><link rel="stylesheet" href="${BASE}style.css"></head>
+<body><main id="main" class="notfound">${LANGS.map(l => `<section lang="${l}"><${l === 'en' ? 'h1' : 'h2'}>${nf[l].h}</${l === 'en' ? 'h1' : 'h2'}><p>${nf[l].p}</p><p><a class="btn" href="${BASE}${prefix(l)}">${nf[l].home}</a></p></section>`).join('\n')}</main></body></html>`);
+}
 
 // --- link check: every internal href/src must exist in dist, or under a path the deploy provides (demo, versions).
 // It walks every page, so the German and Slovak ones are covered too.
