@@ -184,15 +184,27 @@ textarea {
   touch-action: none;
 }
 
+/* Top-right button rows are flex containers, so longer labels (German, Slovak) push their neighbours
+   instead of overlapping them. */
+.view3d-nav,
+.walk-nav {
+  position: absolute;
+  z-index: 2;
+  top: calc(0.75rem + env(safe-area-inset-top, 0px));
+  right: 0.75rem;
+  max-width: calc(100vw - 1.5rem);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
 .view3d-close,
 .view3d-walk,
 .view3d-habitat,
 .view3d-loop,
 .walk-look,
 .walk-map {
-  position: absolute;
-  z-index: 2;
-  top: calc(0.75rem + env(safe-area-inset-top, 0px));
   min-width: 44px;
   min-height: 44px;
   padding: 0 0.9rem;
@@ -202,24 +214,66 @@ textarea {
   color: var(--fg);
   font: inherit;
   font-size: 0.85rem;
+  white-space: nowrap;
 }
 
-.view3d-close,
-.walk-map {
-  right: 0.75rem;
+/* Language switcher: EN | DE | SK. One per screen, tucked into a corner that is free there. */
+.lang-switch {
+  display: inline-flex;
+  gap: 0.15rem;
+  padding: 0.15rem;
+  border-radius: 999px;
+  background: var(--panel);
+  pointer-events: auto;
 }
 
-.view3d-walk,
-.walk-look {
-  right: 5.2rem;
+.lang-switch button {
+  min-width: 36px;
+  min-height: 32px;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
 }
 
-.view3d-habitat {
-  right: 10.6rem;
+.lang-switch button.is-on {
+  background: #2a3322;
+  color: var(--ok);
 }
 
-.view3d-loop {
-  right: 15.6rem;
+.chrome-top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.view3d-lang,
+.walk-lang,
+.digout-lang {
+  position: absolute;
+  z-index: 2;
+}
+
+.view3d-lang {
+  left: 0.75rem;
+  bottom: calc(0.6rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Bottom centre: free between the joystick and the Jump button, clear of the HUD text at the top. */
+.walk-lang {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(0.9rem + env(safe-area-inset-bottom, 0px));
+}
+
+.digout-lang {
+  left: max(0.75rem, env(safe-area-inset-left));
+  top: max(0.75rem, env(safe-area-inset-top));
 }
 
 .view3d-label,
@@ -506,7 +560,7 @@ textarea {
   letter-spacing: 0.04em;
 }
 .digout-hint {
-  top: calc(max(0.75rem, env(safe-area-inset-top)) + 1.7rem);
+  top: calc(max(0.75rem, env(safe-area-inset-top)) + 2.5rem);
   font: 400 0.85rem/1.35 system-ui, sans-serif;
   color: #c5ceb0;
 }
@@ -570,6 +624,16 @@ textarea {
   background: var(--panel);
   border: 1px solid rgba(200, 220, 160, 0.18);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+.unlock-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 0 0.55rem;
+}
+.unlock-head .unlock-title {
+  margin: 0;
 }
 .unlock-title {
   margin: 0 0 0.55rem;

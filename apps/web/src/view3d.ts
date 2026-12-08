@@ -10,6 +10,8 @@ import { stageFootprints } from "./stages";
 import { loadTerrainPatch } from "./terrain";
 import { GOOGLE_PHOTOREALISTIC_ASSET, ionToken } from "./cesium-ion";
 import { getTilesKey } from "./tiles-key";
+import { t } from "./i18n";
+import { mapLocale } from "./i18n-dom";
 
 const CESIUM_BASE =
   "https://cdn.jsdelivr.net/npm/cesium@1.121.1/Build/Cesium";
@@ -455,6 +457,7 @@ export function attachView3d(handlers: {
       style: terrainStyle(),
       center: [lng, lat],
       zoom: 16.2,
+      locale: mapLocale(),
       pitch: 68,
       bearing: 18,
       maxPitch: 85,
@@ -509,7 +512,7 @@ export function attachView3d(handlers: {
     const token = ionToken();
     if (!token) throw new Error("missing Cesium ion token");
     setError(null);
-    label.textContent = "Loading photorealistic tiles…";
+    label.textContent = t("view3d.loading");
     const C = await ensureViewer();
     C.Ion.defaultAccessToken = token;
     if (!tilesetAdded && viewer) {
@@ -536,7 +539,7 @@ export function attachView3d(handlers: {
       throw new Error("Google 3D Tiles key was rejected");
     }
     setError(null);
-    label.textContent = "Loading photorealistic tiles…";
+    label.textContent = t("view3d.loading");
     const C = await ensureViewer();
     if (!tilesetAdded && viewer) {
       viewer.scene.primitives.add(
@@ -587,8 +590,8 @@ export function attachView3d(handlers: {
       ensureMapLibre(cell);
       setError(
         err instanceof Error
-          ? `${err.message.replace(/\.+\s*$/, "")}. Showing 3D terrain instead.`
-          : "Showing 3D terrain instead.",
+          ? `${err.message.replace(/\.+\s*$/, "")}. ${t("view3d.fallback")}`
+          : t("view3d.fallback"),
       );
     }
   }

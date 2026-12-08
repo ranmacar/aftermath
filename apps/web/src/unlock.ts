@@ -5,6 +5,8 @@
 import { ionToken, setIonToken, unlockIonToken } from "./cesium-ion";
 import { primeGeolocation } from "./locate";
 import { preferFreeMaps, setTilesKey } from "./tiles-key";
+import { t } from "./i18n";
+import { mountLangSwitch } from "./i18n-dom";
 
 export type UnlockResult =
   | { mode: "ion"; source: "sealed" | "session" }
@@ -40,35 +42,36 @@ export function ensureTilesUnlock(): Promise<UnlockResult> {
     root.setAttribute("aria-labelledby", "unlock-title");
 
     const card = el("div", "unlock-card");
-    const title = el("h1", "unlock-title", "Map tiles");
+    const head = el("div", "unlock-head");
+    const title = el("h1", "unlock-title", t("unlock.title"));
     title.id = "unlock-title";
     const blurb = el(
       "p",
       "unlock-blurb",
-      "Photorealistic Look is locked. Enter the site password, or continue on free satellite terrain.",
+      t("unlock.blurb"),
     );
 
-    const pwdLabel = el("label", "unlock-label", "Site password");
+    const pwdLabel = el("label", "unlock-label", t("unlock.pwdLabel"));
     pwdLabel.htmlFor = "unlock-password";
     const pwd = el("input", "unlock-input") as HTMLInputElement;
     pwd.id = "unlock-password";
     pwd.type = "password";
     pwd.autocomplete = "current-password";
-    pwd.placeholder = "Password";
+    pwd.placeholder = t("unlock.pwdPlaceholder");
 
     const err = el("p", "unlock-error");
     err.hidden = true;
 
     const row = el("div", "unlock-actions");
-    const unlockBtn = el("button", "unlock-btn unlock-btn-primary", "Unlock") as HTMLButtonElement;
+    const unlockBtn = el("button", "unlock-btn unlock-btn-primary", t("unlock.unlock")) as HTMLButtonElement;
     unlockBtn.type = "button";
-    const freeBtn = el("button", "unlock-btn unlock-btn-ghost", "Free maps only") as HTMLButtonElement;
+    const freeBtn = el("button", "unlock-btn unlock-btn-ghost", t("unlock.free")) as HTMLButtonElement;
     freeBtn.type = "button";
 
     const note = el(
       "p",
       "unlock-note",
-      "The password only decrypts a sealed token in this browser. It is not sent anywhere.",
+      t("unlock.note"),
     );
 
     function finishIon(): void {
@@ -99,7 +102,7 @@ export function ensureTilesUnlock(): Promise<UnlockResult> {
         err.hidden = true;
         const password = pwd.value;
         if (!password) {
-          showErr("Enter the site password.");
+          showErr(t("unlock.errEmpty"));
           return;
         }
         unlockBtn.disabled = true;
@@ -107,7 +110,7 @@ export function ensureTilesUnlock(): Promise<UnlockResult> {
           await unlockIonToken(password);
           finishIon();
         } catch {
-          showErr("Wrong password.");
+          showErr(t("unlock.errWrong"));
           unlockBtn.disabled = false;
         }
       })();
@@ -122,7 +125,9 @@ export function ensureTilesUnlock(): Promise<UnlockResult> {
       if (e.key === "Enter") unlockBtn.click();
     });
     row.append(unlockBtn, freeBtn);
-    card.append(title, blurb, pwdLabel, pwd, err, row, note);
+    head.append(title);
+    mountLangSwitch(head);
+    card.append(head, blurb, pwdLabel, pwd, err, row, note);
     root.append(card);
     document.body.append(root);
     pwd.focus();

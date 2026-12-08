@@ -4,16 +4,50 @@
  */
 import { gridDisk } from "h3-js";
 import {
-  type Card, type Hex, type Res, type Run,
-  DEFAULT_TUNING, RESOURCES, STAGE_LABEL, TUNING, advance, atHome, chooseStorm, stormOutlook, tuningName, useTuning, canHelp, canWorkShelter, dayYield,
+  type Card, type Hex, type Msg, type Res, type Run,
+  DEFAULT_TUNING, RESOURCES, TUNING, advance, atHome, chooseStorm, stormOutlook, tuningName, useTuning, canHelp, canWorkShelter, dayYield,
   deliver, dismissCard, fmtDay, forecast, generateHexes, helpUnfold, hexById, newRun, owed, queueDeliver, recap, rest,
-  plural, TYPE_LABEL, shelterOwed, startTrip, stormAt, travelDays, tripPreview, turnBack, weightOf, workShelter,
+  shelterOwed, startTrip, stormAt, travelDays, tripPreview, turnBack, weightOf, workShelter,
 } from "@aftermath/sim/loop";
 import type { Settlement } from "@aftermath/sim";
+import { fmtNum, hasKey, t, tn, type Key } from "./i18n";
 
 const KEY = "aftermath:loop:v1:";
 const RES_ICON: Record<Res, string> = { food: "🥕", wood: "🪵", stone: "🪨", scrap: "⚙️" };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+// ---- translation helpers (strings live in strings/*.ts; the sim sends keys + params, see Msg)
+/** Day numbers: whole numbers as is, halves with one decimal; comma in German and Slovak. */
+const fd = (d: number) => fmtNum(fmtDay(d));
+const unitD = (d: number) => t("unit.d", { d: fd(d) });
+const resName = (r: Res) => t(`res.${r}` as Key);
+const stageName = (id: string) => t(`loop.stage.${id}` as Key);
+const placeIn = (kind: "to" | "from" | "at", type: Hex["type"]) => t(`hex.${kind}.${type}` as Key);
+const minus = (n: number) => String(n).replace("-", "−");
+/** "food:3|wood:2" → "3 food, 2 wood" in the current language. */
+function listText(enc: string): string {
+  const parts = enc.split("|").filter(Boolean).map((x) => { const [r, n] = x.split(":"); return `${n} ${resName(r as Res)}`; });
+  return parts.length ? parts.join(", ") : t("ev.nothing");
+}
+const stormWhen = (w: number) => (w === 1 ? t("ev.stormTomorrow") : t("ev.stormInDays", { days: tn("n.day", w) }));
+/** Event text in the current language. Old saves (no message) and unknown keys keep the English text they were saved with. */
+export function eventText(e: { text: string; m?: Msg }): string {
+  const m = e.m;
+  if (!m || !hasKey(`ev.${m.k}`)) return e.text;
+  const p = m.p ?? {};
+  const n = (k: string) => Number(p[k]);
+  switch (m.k) {
+    case "setOut": return t("ev.setOut", { to: placeIn("to", p.h as Hex["type"]), days: tn("n.day", n("n")) });
+    case "deliveredGate": case "deliveredShelter": return t(`ev.${m.k}` as Key, { list: listText(String(p.list)) });
+    case "tripReturned": return t("ev.tripReturned", { list: listText(String(p.list)) });
+    case "stageBuilding": return t("ev.stageBuilding", { stage: stageName(String(p.s)), d: fd(n("d")) });
+    case "stageBuilt": return t("ev.stageBuilt", { stage: stageName(String(p.s)) });
+    case "collapse": return t("ev.collapse", { days: tn("n.day", n("n")) });
+    case "stormChoice": return t("ev.stormChoice", { when: stormWhen(n("w")), len: tn("n.day", n("len")), c: minus(n("c")) });
+    case "stormWarn": return t("ev.stormWarn", { when: stormWhen(n("w")), len: tn("n.day", n("len")) });
+    default: return t(`ev.${m.k}` as Key);
+  }
+}
 
 function seedOf(cell: string): number { let h = 2166136261; for (const ch of cell) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h | 0; }
 
@@ -48,7 +82,7 @@ export function mountLoop(root: HTMLElement, cell: string, opts: { onChange: (ru
 
   const el = document.createElement("div");
   el.className = "loop"; el.innerHTML = `<div class="loop-top"><div class="loop-strip" role="status"></div><div class="loop-toasts" aria-live="polite"></div></div>
-<section class="loop-panel" aria-label="Pod"></section><div class="loop-card" hidden></div>`;
+<section class="loop-panel" aria-label="${t("loop.pod")}"></section><div class="loop-card" hidden></div>`;
   root.appendChild(el);
   const strip = el.querySelector<HTMLElement>(".loop-strip")!, panel = el.querySelector<HTMLElement>(".loop-panel")!;
   const toasts = el.querySelector<HTMLElement>(".loop-toasts")!, card = el.querySelector<HTMLElement>(".loop-card")!;
@@ -56,8 +90,8 @@ export function mountLoop(root: HTMLElement, cell: string, opts: { onChange: (ru
 
   function load(): Run | null { try { const raw = localStorage.getItem(storeKey); const r = raw ? (JSON.parse(raw) as Run) : null; if (r) r.storms = r.storms.map((s) => ({ ...s })); return r && r.v === 1 ? r : null; } catch { return null; } }
   function save() { try { localStorage.setItem(storeKey, JSON.stringify(run, (_k, v) => (v === Infinity ? 1e9 : v))); } catch { /* quota */ } }
-  function set(next: Run, events: { text: string; kind: string }[] = []) {
-    run = next; save(); for (const e of events) toast(e.text, e.kind); render(); opts.onChange(run);
+  function set(next: Run, events: { text: string; kind: string; m?: Msg }[] = []) {
+    run = next; save(); for (const e of events) toast(eventText(e), e.kind); render(); opts.onChange(run);
   }
   function toast(text: string, kind: string) {
     const t = document.createElement("p"); t.className = `loop-toast is-${kind}`; t.textContent = text; toasts.prepend(t);
@@ -65,120 +99,120 @@ export function mountLoop(root: HTMLElement, cell: string, opts: { onChange: (ru
     setTimeout(() => t.remove(), 5000);
   }
 
-  const resLine = (s: Record<Res, number>, cls = "") => RESOURCES.map((r) => `<span class="res ${cls}" title="${r}">${RES_ICON[r]} ${Math.floor(s[r])}</span>`).join("");
+  const resLine = (s: Record<Res, number>, cls = "") => RESOURCES.map((r) => `<span class="res ${cls}" title="${resName(r)}">${RES_ICON[r]} ${Math.floor(s[r])}</span>`).join("");
   const costLine = (paid: Record<Res, number>, cost: Record<Res, number>) => RESOURCES.filter((r) => cost[r] > 0).map((r) => `${RES_ICON[r]} ${Math.floor(paid[r])}/${cost[r]}`).join(" · ");
 
   function activityText(): string {
     const a = run.activity;
-    if (a.kind === "home") return "At home by the pod.";
-    if (a.kind === "rest") return `Resting until day ${fmtDay(a.until)}.`;
-    if (a.kind === "out-cold") return `Out cold until day ${fmtDay(a.until)}.`;
-    if (a.kind === "work") return a.task === "help" ? `Unfolding the solar array (until day ${fmtDay(a.until)}).` : `Building the rough shelter (until day ${fmtDay(a.until)}).`;
-    const hex = hexById(run, a.hexId)!; const what = TYPE_LABEL[hex.type].toLowerCase();
-    if (a.phase === "out") return `Walking to the ${what}.`;
-    if (a.phase === "back") return `Hauling home from the ${what}: ${weightOf(a.load)}/${TUNING.carry.capacity} load.`;
-    return `Foraging the ${what}: day ${Math.min(a.forageDays, Math.floor(a.forageDone) + 1)} of ${a.forageDays}, ${weightOf(a.load)}/${TUNING.carry.capacity} load.`;
+    if (a.kind === "home") return t("loop.act.home");
+    if (a.kind === "rest") return t("loop.act.rest", { d: fd(a.until) });
+    if (a.kind === "out-cold") return t("loop.act.outCold", { d: fd(a.until) });
+    if (a.kind === "work") return t(a.task === "help" ? "loop.act.unfold" : "loop.act.shelter", { d: fd(a.until) });
+    const hex = hexById(run, a.hexId)!; const load = { w: weightOf(a.load), cap: TUNING.carry.capacity };
+    if (a.phase === "out") return t("loop.act.out", { to: placeIn("to", hex.type) });
+    if (a.phase === "back") return t("loop.act.back", { from: placeIn("from", hex.type), ...load });
+    return t("loop.act.forage", { at: placeIn("at", hex.type), d: Math.min(a.forageDays, Math.floor(a.forageDone) + 1), n: a.forageDays, ...load });
   }
 
   function renderStrip() {
     const fc = forecast(run), storm = stormAt(run, run.day);
-    strip.innerHTML = `<span class="day">Day ${fmtDay(run.day)}</span><span class="cond ${run.condition <= TUNING.condition.lowWarning ? "is-low" : ""}" title="Condition">♥ ${Math.round(run.condition)}/10</span>${resLine(run.stock)}${storm ? `<span class="chip is-storm">Storm</span>` : fc ? `<span class="chip is-warn">Storm in ${fmtDay(fc.start - run.day)}d</span>` : ""}`;
+    strip.innerHTML = `<span class="day">${t("loop.day", { d: fd(run.day) })}</span><span class="cond ${run.condition <= TUNING.condition.lowWarning ? "is-low" : ""}" title="${t("loop.condition")}">♥ ${Math.round(run.condition)}/10</span>${resLine(run.stock)}${storm ? `<span class="chip is-storm">${t("loop.storm")}</span>` : fc ? `<span class="chip is-warn">${t("loop.stormIn", { d: fd(fc.start - run.day) })}</span>` : ""}`;
   }
 
   function hexRow(h: Hex): string {
     const y = dayYield(run, h); const yl = RESOURCES.filter((r) => y[r] > 0).map((r) => `${RES_ICON[r]}${y[r]}`).join(" ");
     return `<button type="button" class="hex ${sel.hex === h.id ? "is-sel" : ""}" data-hex="${h.id}" aria-pressed="${sel.hex === h.id}">
-<span class="hex-name">${TYPE_LABEL[h.type]}</span><span class="hex-ring">ring ${h.ring} · ${fmtDay(travelDays(h))}d each way</span>
-<span class="hex-yield">${yl}/day</span><span class="hex-mult" style="--m:${h.mult}">${Math.round(h.mult * 100)}%</span></button>`;
+<span class="hex-name">${t(`hex.${h.type}` as Key)}</span><span class="hex-ring">${t("loop.hexRow.ring", { ring: h.ring, d: unitD(travelDays(h)) })}</span>
+<span class="hex-yield">${t("loop.hexRow.yield", { y: yl })}</span><span class="hex-mult" style="--m:${h.mult}">${Math.round(h.mult * 100)}%</span></button>`;
   }
 
   function renderPanel() {
-    if (run.status !== "playing") { panel.innerHTML = `<header class="loop-head"><h2>Pod</h2></header><p class="act">${run.status === "moved-in" ? "The tower is built." : "The pod finished without you."}</p><p><button type="button" class="btn ghost" data-act="reset">Start over</button></p>`; panel.classList.toggle("is-open", open); return; }
+    if (run.status !== "playing") { panel.innerHTML = `<header class="loop-head"><h2>${t("loop.pod")}</h2></header><p class="act">${t(run.status === "moved-in" ? "loop.over.moved-in" : "loop.over.soft-end")}</p><p><button type="button" class="btn ghost" data-act="reset">${t("loop.startOver")}</button></p>`; panel.classList.toggle("is-open", open); return; }
     const home = atHome(run), a = run.activity;
-    const stages = run.stages.map((s, i) => `<li class="stage is-${s.status}"><span class="st-name">${STAGE_LABEL[s.id]}</span><span class="st-cost">${s.status === "done" ? "built" : s.status === "building" ? `building · ready day ${fmtDay(s.doneAt!)}` : s.status === "open" ? costLine(s.paid, s.cost) + (s.id === "solar" && !run.solarHelped ? " · needs unfolding" : "") + (i > 0 && run.stages[i - 1]!.status !== "done" ? " · deliver early" : "") : "locked"}</span></li>`).join("");
-    const shelterRow = run.shelter.done ? `<li class="stage is-done"><span class="st-name">Shelter</span><span class="st-cost">built</span></li>`
-      : `<li class="stage ${run.stages[0]!.status === "done" ? "is-open" : "is-locked"}"><span class="st-name">Shelter</span><span class="st-cost">${run.stages[0]!.status === "done" ? costLine(run.shelter.paid, { food: 0, wood: TUNING.shelter.wood, stone: TUNING.shelter.stone, scrap: 0 }) + ` · ${TUNING.shelter.workDays}d work` : "after the solar array"}</span></li>`;
+    const stages = run.stages.map((s, i) => `<li class="stage is-${s.status}"><span class="st-name">${stageName(s.id)}</span><span class="st-cost">${s.status === "done" ? t("loop.stage.built") : s.status === "building" ? t("loop.stage.building", { d: fd(s.doneAt!) }) : s.status === "open" ? costLine(s.paid, s.cost) + (s.id === "solar" && !run.solarHelped ? t("loop.stage.needsUnfold") : "") + (i > 0 && run.stages[i - 1]!.status !== "done" ? t("loop.stage.deliverEarly") : "") : t("loop.stage.locked")}</span></li>`).join("");
+    const shelterRow = run.shelter.done ? `<li class="stage is-done"><span class="st-name">${t("loop.stage.shelter")}</span><span class="st-cost">${t("loop.stage.built")}</span></li>`
+      : `<li class="stage ${run.stages[0]!.status === "done" ? "is-open" : "is-locked"}"><span class="st-name">${t("loop.stage.shelter")}</span><span class="st-cost">${run.stages[0]!.status === "done" ? costLine(run.shelter.paid, { food: 0, wood: TUNING.shelter.wood, stone: TUNING.shelter.stone, scrap: 0 }) + t("loop.stage.shelterWork", { d: TUNING.shelter.workDays }) : t("loop.stage.afterSolar")}</span></li>`;
     const gateNeed = run.stages.some((s) => s.status === "open" && RESOURCES.some((r) => owed(s)[r] > 0 && run.stock[r] > 0));
     const shelterNeed = !run.shelter.done && run.stages[0]!.status === "done" && RESOURCES.some((r) => shelterOwed(run)[r] > 0 && run.stock[r] > 0);
     const homeActs = home ? `<div class="acts">
-${gateNeed ? `<button type="button" class="btn" data-act="deliver-gate">Deliver to pod</button>` : ""}
-${shelterNeed ? `<button type="button" class="btn" data-act="deliver-shelter">Deliver to shelter</button>` : ""}
-${canHelp(run) ? `<button type="button" class="btn" data-act="help">Unfold array (${fmtDay(TUNING.gates.solar.helpDays)}d)</button>` : ""}
-${canWorkShelter(run) ? `<button type="button" class="btn" data-act="shelter">Build shelter (${TUNING.shelter.workDays}d)</button>` : ""}
-<button type="button" class="btn ghost" data-act="rest">Rest a day</button></div>` : "";
-    const awayActs = a.kind === "trip" ? `<div class="acts">${a.phase !== "back" ? `<button type="button" class="btn ghost" data-act="turnback">Turn back</button>` : ""}
-<label class="queue"><input type="checkbox" data-act="queue" ${run.queuedDeliver ? "checked" : ""}> Deliver to pod on return</label></div>` : "";
+${gateNeed ? `<button type="button" class="btn" data-act="deliver-gate">${t("loop.btn.deliverGate")}</button>` : ""}
+${shelterNeed ? `<button type="button" class="btn" data-act="deliver-shelter">${t("loop.btn.deliverShelter")}</button>` : ""}
+${canHelp(run) ? `<button type="button" class="btn" data-act="help">${t("loop.btn.unfold", { d: fd(TUNING.gates.solar.helpDays) })}</button>` : ""}
+${canWorkShelter(run) ? `<button type="button" class="btn" data-act="shelter">${t("loop.btn.shelter", { d: TUNING.shelter.workDays })}</button>` : ""}
+<button type="button" class="btn ghost" data-act="rest">${t("loop.btn.rest")}</button></div>` : "";
+    const awayActs = a.kind === "trip" ? `<div class="acts">${a.phase !== "back" ? `<button type="button" class="btn ghost" data-act="turnback">${t("loop.btn.turnBack")}</button>` : ""}
+<label class="queue"><input type="checkbox" data-act="queue" ${run.queuedDeliver ? "checked" : ""}> ${t("loop.queue")}</label></div>` : "";
     let planner = "";
     if (home && !stormAt(run, run.day)) {
       const hexes = [...run.hexes].sort((x, y) => x.ring - y.ring);
       const pv = sel.hex ? tripPreview(run, sel.hex, sel.days) : null;
-      planner = `<h3>Forage</h3><div class="hexes">${hexes.map(hexRow).join("")}</div>
-<div class="plan"><div class="days" role="group" aria-label="Days to stay"><button type="button" class="btn sq" data-act="days-" aria-label="Fewer days">−</button><span>${plural(sel.days, "day")}</span><button type="button" class="btn sq" data-act="days+" aria-label="More days">+</button></div>
-<label class="keep">Carry first <select data-act="keep">${(["scrap", "stone", "wood", "food"] as Res[]).map((r) => `<option value="${r}" ${sel.keep === r ? "selected" : ""}>${r}</option>`).join("")}</select></label></div>
-${pv ? `<p class="preview">Back on day ${fmtDay(pv.returnDay)} · eats ${Math.ceil(pv.totalDays * TUNING.condition.eatPerDay)} food${pv.stormOverlap ? ` · <strong class="warn">${pv.stormOverlap.start - run.day <= TUNING.storms.warningDays ? "storm forecast" : ""}</strong>` : ""}</p>` : `<p class="preview">Pick a hex.</p>`}
-<button type="button" class="btn go" data-act="go" ${sel.hex ? "" : "disabled"}>Set out</button>`;
+      planner = `<h3>${t("loop.forage")}</h3><div class="hexes">${hexes.map(hexRow).join("")}</div>
+<div class="plan"><div class="days" role="group" aria-label="${t("loop.daysToStay")}"><button type="button" class="btn sq" data-act="days-" aria-label="${t("loop.fewerDays")}">−</button><span>${tn("n.day", sel.days)}</span><button type="button" class="btn sq" data-act="days+" aria-label="${t("loop.moreDays")}">+</button></div>
+<label class="keep">${t("loop.carryFirst")} <select data-act="keep">${(["scrap", "stone", "wood", "food"] as Res[]).map((r) => `<option value="${r}" ${sel.keep === r ? "selected" : ""}>${resName(r)}</option>`).join("")}</select></label></div>
+${pv ? `<p class="preview">${t("loop.preview", { d: fd(pv.returnDay), food: Math.ceil(pv.totalDays * TUNING.condition.eatPerDay) })}${pv.stormOverlap ? ` · <strong class="warn">${pv.stormOverlap.start - run.day <= TUNING.storms.warningDays ? t("loop.previewStorm") : ""}</strong>` : ""}</p>` : `<p class="preview">${t("loop.pickHex")}</p>`}
+<button type="button" class="btn go" data-act="go" ${sel.hex ? "" : "disabled"}>${t("loop.setOut")}</button>`;
     }
-    const log = run.log.slice(-5).reverse().map((e) => `<li><span>${fmtDay(e.day)}</span> ${esc(e.text)}</li>`).join("");
-    panel.innerHTML = `<header class="loop-head"><button type="button" class="sheet-toggle" data-act="toggle" aria-expanded="${open}">${open ? "Hide" : "Pod"}</button><p class="act">${esc(activityText())}</p></header>
-<button type="button" class="btn next" data-act="next">Next event ▶</button>
-<div class="loop-body"><h3>Pod</h3><ul class="stages">${stages}${shelterRow}</ul>${homeActs}${awayActs}${planner}
-<h3>Log</h3><ol class="log">${log}</ol><p class="small">${tuning !== DEFAULT_TUNING ? `Tuning: ${tuning} · ` : ""}<button type="button" class="link" data-act="reset">Start over</button></p></div>`;
+    const log = run.log.slice(-5).reverse().map((e) => `<li><span>${fd(e.day)}</span> ${esc(eventText(e))}</li>`).join("");
+    panel.innerHTML = `<header class="loop-head"><button type="button" class="sheet-toggle" data-act="toggle" aria-expanded="${open}">${t(open ? "loop.hide" : "loop.pod")}</button><p class="act">${esc(activityText())}</p></header>
+<button type="button" class="btn next" data-act="next">${t("loop.next")}</button>
+<div class="loop-body"><h3>${t("loop.pod")}</h3><ul class="stages">${stages}${shelterRow}</ul>${homeActs}${awayActs}${planner}
+<h3>${t("loop.log")}</h3><ol class="log">${log}</ol><p class="small">${tuning !== DEFAULT_TUNING ? t("loop.tuning", { name: tuning }) : ""}<button type="button" class="link" data-act="reset">${t("loop.startOver")}</button></p></div>`;
     panel.classList.toggle("is-open", open);
   }
 
   const CARDS: Record<Card, () => string> = {
-    "dog-charging": () => `<h2>Power on</h2><p>Solar is up. In the container a robot dog sits on its charger, its status light blinking amber: <em>charging…</em></p><p class="small">Coming after the demo: a helper that fetches, scouts and runs errands within its charge.</p>`,
-    "cnc-soon": () => `<h2>A first underground floor</h2><p>With the shelter up, the container digs itself out. The space it leaves becomes the first underground floor, with a CNC mill and lathe still in their wrap.</p><p class="small">Coming soon: turn scrap into parts.</p>`,
-    "move-in": () => recapHtml("Move in", "All four floors are built. The tower is ready for its first family."),
-    "soft-end": () => recapHtml("The pod finished without you", "Day 120. The pod built what it could on its own. Next time, bring it what it needs sooner."),
+    "dog-charging": () => `<h2>${t("loop.card.dog.title")}</h2><p>${t("loop.card.dog.body")}</p><p class="small">${t("loop.card.dog.small")}</p>`,
+    "cnc-soon": () => `<h2>${t("loop.card.cnc.title")}</h2><p>${t("loop.card.cnc.body")}</p><p class="small">${t("loop.card.cnc.small")}</p>`,
+    "move-in": () => recapHtml(t("loop.card.moveIn.title"), t("loop.card.moveIn.body")),
+    "soft-end": () => recapHtml(t("loop.card.softEnd.title"), t("loop.card.softEnd.body")),
   };
   function recapHtml(title: string, lead: string) {
     const c = recap(run);
-    return `<h2>${title}</h2><p>${lead}</p><ul class="recap"><li><strong>${fmtDay(c.days)}</strong> ${c.days === 1 ? "day" : "days"} <span>(par about ${c.par})</span></li><li><strong>${c.collapses}</strong> ${c.collapses === 1 ? "collapse" : "collapses"}</li><li><strong>${c.storms}</strong> ${c.storms === 1 ? "storm" : "storms"} waited out</li><li><strong>${c.scrap}</strong> scrap hauled</li><li><strong>${c.floors}</strong>/4 floors</li></ul>`;
+    return `<h2>${title}</h2><p>${lead}</p><ul class="recap"><li>${tn("loop.recap.days", c.days, { par: c.par })}</li><li>${tn("loop.recap.collapses", c.collapses)}</li><li>${tn("loop.recap.storms", c.storms)}</li><li>${t("loop.recap.scrap", { n: c.scrap })}</li><li>${t("loop.recap.floors", { n: c.floors })}</li></ul>`;
   }
   function renderCard() {
     const sp = run.stormPrompt;
     if (sp && run.status === "playing") {
       const len = sp.end - sp.start, after = Math.max(0, Math.round(stormOutlook(run, sp)));
-      const tb = chooseStorm(run, "back").activity; const home = fmtDay(tb.kind === "trip" ? tb.phaseEnd : run.day);
+      const tb = chooseStorm(run, "back").activity; const home = fd(tb.kind === "trip" ? tb.phaseEnd : run.day);
       card.hidden = false;
-      card.innerHTML = `<div class="card-box is-storm" role="alertdialog" aria-modal="true" aria-labelledby="storm-h"><h2 id="storm-h">Storm tomorrow</h2>
-<p>The pod warns: a storm hits on day ${fmtDay(sp.start)} and lasts ${plural(len, "day")}. Out here, foraging stops while it blows.</p>
-<ul class="storm-opts"><li><strong>Wait it out:</strong> ${String(TUNING.condition.stormOutdoorsPerDay).replace("-", "−")} Condition a day, then keep foraging. You'd be at about ♥ ${after}/10.</li>
-<li><strong>Turn back:</strong> keep what's in the bag, home on day ${home}.</li></ul>
-<p class="card-acts"><button type="button" class="btn ghost" data-act="storm-back">Turn back</button><button type="button" class="btn go" data-act="storm-wait">Wait it out</button></p></div>`;
+      card.innerHTML = `<div class="card-box is-storm" role="alertdialog" aria-modal="true" aria-labelledby="storm-h"><h2 id="storm-h">${t("loop.storm.title")}</h2>
+<p>${t("loop.storm.body", { start: fd(sp.start), len: tn("n.day", len) })}</p>
+<ul class="storm-opts"><li>${t("loop.storm.wait", { c: minus(TUNING.condition.stormOutdoorsPerDay), after })}</li>
+<li>${t("loop.storm.back", { home })}</li></ul>
+<p class="card-acts"><button type="button" class="btn ghost" data-act="storm-back">${t("loop.storm.btnBack")}</button><button type="button" class="btn go" data-act="storm-wait">${t("loop.storm.btnWait")}</button></p></div>`;
       return;
     }
     const c = run.cards[0];
     if (!c) { card.hidden = true; card.innerHTML = ""; return; }
     card.hidden = false;
-    card.innerHTML = `<div class="card-box" role="dialog" aria-modal="true">${CARDS[c]()}<p class="card-acts">${c === "move-in" ? `<button type="button" class="btn go" data-act="farm">Go to Farm</button>` : ""}<button type="button" class="btn ${c === "move-in" ? "ghost" : "go"}" data-act="card" data-card="${c}">${c === "move-in" || c === "soft-end" ? "Close" : "OK"}</button></p></div>`;
+    card.innerHTML = `<div class="card-box" role="dialog" aria-modal="true">${CARDS[c]()}<p class="card-acts">${c === "move-in" ? `<button type="button" class="btn go" data-act="farm">${t("loop.card.goFarm")}</button>` : ""}<button type="button" class="btn ${c === "move-in" ? "ghost" : "go"}" data-act="card" data-card="${c}">${t(c === "move-in" || c === "soft-end" ? "loop.card.close" : "loop.card.ok")}</button></p></div>`;
   }
   function render() { renderStrip(); renderPanel(); renderCard(); }
 
   el.addEventListener("click", (e) => {
-    const t = (e.target as HTMLElement).closest<HTMLElement>("[data-act],[data-hex]"); if (!t) return;
-    if (t.dataset.hex) { sel.hex = t.dataset.hex; renderPanel(); return; }
-    const act = t.dataset.act;
+    const tgt = (e.target as HTMLElement).closest<HTMLElement>("[data-act],[data-hex]"); if (!tgt) return;
+    if (tgt.dataset.hex) { sel.hex = tgt.dataset.hex; renderPanel(); return; }
+    const act = tgt.dataset.act;
     if (act === "toggle") { open = !open; renderPanel(); return; }
     if (act === "days-" || act === "days+") { sel.days = Math.max(1, Math.min(6, sel.days + (act === "days+" ? 1 : -1))); renderPanel(); return; }
     if (act === "next") { const r = advance(run); set(r.run, r.events.filter((x) => x.kind !== "info" || r.events.length === 1)); return; }
-    if (act === "deliver-gate") return set(deliver(run, "gate"), [{ text: "Delivered to the pod.", kind: "info" }]);
-    if (act === "deliver-shelter") return set(deliver(run, "shelter"), [{ text: "Delivered to the shelter.", kind: "info" }]);
+    if (act === "deliver-gate") return set(deliver(run, "gate"), [{ text: t("loop.toast.deliveredGate"), kind: "info" }]);
+    if (act === "deliver-shelter") return set(deliver(run, "shelter"), [{ text: t("loop.toast.deliveredShelter"), kind: "info" }]);
     if (act === "help") return set(helpUnfold(run));
     if (act === "shelter") return set(workShelter(run));
     if (act === "rest") return set(rest(run, 1));
     if (act === "turnback") return set(turnBack(run));
     if (act === "go" && sel.hex) { const order = [sel.keep, ...(["scrap", "stone", "wood", "food"] as Res[]).filter((r) => r !== sel.keep)]; set(startTrip(run, sel.hex, sel.days, order)); sel.hex = null; return; }
-    if (act === "storm-wait" || act === "storm-back") { const r = chooseStorm(run, act === "storm-wait" ? "wait" : "back"); return set(r, [{ text: act === "storm-wait" ? "You'll wait the storm out." : "Turned back for home.", kind: "info" }]); }
-    if (act === "card") return set(dismissCard(run, t.dataset.card as Card));
+    if (act === "storm-wait" || act === "storm-back") { const r = chooseStorm(run, act === "storm-wait" ? "wait" : "back"); return set(r, [{ text: t(act === "storm-wait" ? "loop.toast.waitStorm" : "loop.toast.turnedBack"), kind: "info" }]); }
+    if (act === "card") return set(dismissCard(run, tgt.dataset.card as Card));
     if (act === "farm") { set(dismissCard(run, "move-in")); opts.onFarm(); return; }
-    if (act === "reset") { if (confirm("Start the pod over from day 0?")) set(newRun(seedOf(cell), loopHexes(cell))); return; }
+    if (act === "reset") { if (confirm(t("loop.confirmReset"))) set(newRun(seedOf(cell), loopHexes(cell))); return; }
   });
   el.addEventListener("change", (e) => {
-    const t = e.target as HTMLInputElement | HTMLSelectElement;
-    if (t.dataset.act === "keep") { sel.keep = t.value as Res; renderPanel(); }
-    if (t.dataset.act === "queue") set(queueDeliver(run, (t as HTMLInputElement).checked ? "gate" : null));
+    const tgt = e.target as HTMLInputElement | HTMLSelectElement;
+    if (tgt.dataset.act === "keep") { sel.keep = tgt.value as Res; renderPanel(); }
+    if (tgt.dataset.act === "queue") set(queueDeliver(run, (tgt as HTMLInputElement).checked ? "gate" : null));
   });
   render(); opts.onChange(run);
   return { dispose: () => el.remove(), run: () => run };

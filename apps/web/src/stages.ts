@@ -27,6 +27,7 @@ import {
   placeCadAssembly,
   type CadAsset,
 } from "./cad-assets";
+import { t } from "./i18n";
 
 export type StageId =
   | "solar-flat"
@@ -4339,7 +4340,7 @@ export function buildConstructionStrip(
       buildGantryStage(scene, bab, root, m, ground, stage.x, stage.z, gy);
     }
 
-    addLabel(scene, babWithTex, root, stage.label, OUTER_R + 2);
+    addLabel(scene, babWithTex, root, t(`stage.${stage.id}`), OUTER_R + 2);
   }
 
   return strip;

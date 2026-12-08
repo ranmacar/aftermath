@@ -37,6 +37,7 @@ import { attachTouchLook } from "./touch-look";
 import { carveTerrainPit, setTerrainPitFraction } from "./carve";
 import { type LoopUi, loopToSettlement, mountLoop } from "./loop-ui";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { t } from "./i18n";
 
 type WalkHandle = {
   /** loop: run the demo loop (pod panel) on the Build layout instead of the hold-to-complete quests. */
@@ -266,7 +267,7 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
   // Touch: the Jump button is Space (tap jumps, hold flies), the stick moves, drag looks; no run.
   const helpNode = document.getElementById("walk-help");
   if (helpNode && typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) {
-    helpNode.textContent = "Stick to move · Drag to look · Tap Jump to jump · Hold Jump to fly";
+    helpNode.textContent = t("walk.help.touch");
   }
 
   const overlay: HTMLElement = overlayNode;
@@ -390,7 +391,7 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
     layout: WalkLayout = "stages",
     withLoop = false,
   ): Promise<void> {
-    const modeLabel = layout === "habitat" ? "Farm" : withLoop ? "Loop" : "Build";
+    const modeLabel = t(layout === "habitat" ? "mode.habitat" : withLoop ? "mode.loop" : "mode.walk");
     // Same cell + same layout: rebuild strip in place (HMR / refresh).
     // Layout change (Walk ↔ Habitat) needs a full remount — terrain size differs.
     if (
@@ -412,7 +413,7 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
     cellId = cell;
     overlay.classList.add("is-open");
     overlay.setAttribute("aria-hidden", "false");
-    label.textContent = `${modeLabel} · loading terrain…`;
+    label.textContent = `${modeLabel} · ${t("walk.loadingTerrain")}`;
     settlement = awaken(cell);
 
     const patch = await loadTerrainPatch(
@@ -641,7 +642,7 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
     };
     // Load CAD before the live pod / dig props so they can use Onshape parts.
     if (useCadGlbs()) {
-      label.textContent = `${modeLabel} · loading CAD…`;
+      label.textContent = `${modeLabel} · ${t("walk.loadingCad")}`;
       await preloadCadAssets(scene);
     }
     const live = buildBuriedPod(scene, bab, originY);
@@ -1062,9 +1063,9 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
 
     const syncHud = (fps?: number): void => {
       if (fps !== undefined) lastFps = fps;
-      const mode = flying ? "Fly" : modeLabel;
-      const paused = clockPaused ? " paused" : "";
-      label.textContent = `${mode} · ${formatClock(clockHours)}${paused} · ${cell} · ${lastFps} fps`;
+      const mode = flying ? t("walk.fly") : modeLabel;
+      const paused = clockPaused ? t("walk.paused") : "";
+      label.textContent = `${mode} · ${formatClock(clockHours)}${paused} · ${cell} · ${t("walk.fps", { n: lastFps })}`;
     };
     camera.checkCollisions = false;
     camera.applyGravity = false;
@@ -1392,7 +1393,7 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       const q = nearCurrent();
       if (q) {
         act.hidden = false;
-        actLabel.textContent = q.prompt;
+        actLabel.textContent = t(`quest.${q.id}.prompt`);
       } else {
         act.hidden = true;
         actHeld = false;

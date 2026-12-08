@@ -13,6 +13,11 @@ import { attachDigout } from "./digout";
 import "./style.css";
 import { networkLocation, takeBrowserPosition, type LngLat } from "./locate";
 import { ensureTilesUnlock } from "./unlock";
+import { t } from "./i18n";
+import { initI18n, mapLocale } from "./i18n-dom";
+
+// Language first: <html lang>, static markup, switchers. Everything below reads t().
+initI18n();
 
 type Mode = "map" | "look" | "walk" | "habitat" | "loop";
 
@@ -87,10 +92,10 @@ const cellEl: HTMLElement = cellNode;
 
 function setCellLabel(id: string | null, reason: "zoom" | "here" | "select"): void {
   if (reason === "zoom" || !id) {
-    cellEl.textContent = `Zoom in · H3 r${H3_RES}`;
+    cellEl.textContent = t("cell.zoom", { res: H3_RES });
     return;
   }
-  cellEl.textContent = `${reason === "select" ? "cell" : "here"} · r${H3_RES} · ${id}`;
+  cellEl.textContent = t(reason === "select" ? "cell.select" : "cell.here", { res: H3_RES, id });
 }
 
 function setStatus(text: string, kind: "info" | "ok" | "err" = "info"): void {
@@ -157,6 +162,7 @@ const map = new maplibregl.Map({
   center: last ? [last.lng, last.lat] : [10, 51],
   zoom: last ? 14 : 3.2,
   attributionControl: { compact: true },
+  locale: mapLocale(),
 });
 
 map.addControl(
@@ -322,20 +328,20 @@ async function fallbackLocation(): Promise<void> {
   usedFallback = true;
   const termux = await termuxLocation();
   if (termux) {
-    applyPosition(termux, "Location from Termux");
+    applyPosition(termux, t("status.termux"));
     return;
   }
   const cached = readLast();
   if (cached) {
-    applyPosition(cached, "Using last location. Tap the locate control to refresh");
+    applyPosition(cached, t("status.lastLoc"));
     return;
   }
   const network = await networkLocation();
   if (network) {
-    applyPosition(network, "Approximate location. Tap locate to use GPS");
+    applyPosition(network, t("status.approx"));
     return;
   }
-  setStatus("Location unavailable. Pan the map or tap locate", "err");
+  setStatus(t("status.unavailable"), "err");
 }
 
 /** Fresh GPS after Beat 1 / cold start. Resizes map first (overlay was covering it). */
@@ -343,7 +349,7 @@ async function locateUser(reason: "start" | "after-digout"): Promise<void> {
   if (locateInFlight) return;
   locateInFlight = true;
   usedFallback = false;
-  setStatus("Finding your location…");
+  setStatus(t("status.finding"));
   map.resize();
 
   try {
@@ -358,8 +364,8 @@ async function locateUser(reason: "start" | "after-digout"): Promise<void> {
       applyPosition(
         coord,
         reason === "after-digout"
-          ? "You're here. Follow the pod signal and pick a hex"
-          : "You're here",
+          ? t("status.hereFollow")
+          : t("status.here"),
       );
       return;
     }
@@ -424,7 +430,7 @@ geolocate.on("geolocate", (position: GeolocationPosition) => {
     lng: position.coords.longitude,
     lat: position.coords.latitude,
   };
-  applyPosition(coord, "You're here");
+  applyPosition(coord, t("status.here"));
 });
 
 geolocate.on("error", () => {

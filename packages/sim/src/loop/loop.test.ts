@@ -245,3 +245,19 @@ test("headless planner playthrough (v1.3 target: median <= 60, all complete)", (
   assert.equal(recap(playPlanner(5)).days, recap(playPlanner(5)).days);
   useTuning(DEFAULT_TUNING);
 });
+
+test("every logged event carries a language-neutral message (m) for the UI to translate", () => {
+  const kinds = new Set<string>(); const keys = new Set<string>();
+  for (const n of ["v1", "v1.2", "v1.3"] as const) {
+    useTuning(n);
+    for (let s = 1; s <= 20; s++) for (const run of [playGreedy(s), playPlanner(s)]) for (const e of run.log) {
+      assert.ok(e.m && typeof e.m.k === "string" && e.m.k.length > 0, `no message key on: ${e.text}`);
+      kinds.add(e.kind); keys.add(e.m!.k);
+    }
+  }
+  // Resource lists are encoded as "food:3|wood:2", never as English words.
+  const run = playGreedy(3); const delivered = run.log.find((e) => e.m?.k === "deliveredGate");
+  if (delivered) assert.match(String(delivered.m!.p!.list), /^(food|wood|stone|scrap):\d+(\|(food|wood|stone|scrap):\d+)*$/);
+  assert.ok(keys.size >= 12, `only ${keys.size} message keys seen: ${[...keys].join(", ")}`);
+  useTuning(DEFAULT_TUNING);
+});

@@ -10,12 +10,29 @@ Output: `site/dist` (gitignored). Without `--versions` it reads `origin/gh-pages
 ## URL layout on GitHub Pages
 
 - `/aftermath/` landing (this site), `/aftermath/themes/<id>/`, `/aftermath/progress/`
+- `/aftermath/de/`, `/aftermath/sk/` and `/aftermath/{de,sk}/themes/<id>/`: German and Slovak versions (English stays at the root)
 - `/aftermath/play/` latest demo (built from main with `--base /aftermath/play/`)
 - `/aftermath/v0.1.0/` and other `v*` tags, unchanged
 - `/aftermath/versions.html|json` list of deployed versions; `latest` now points at `/aftermath/play/`
 
 `.github/workflows/pages.yml`: a push to main builds the demo into `play/`, updates versions.*, then builds this site
 and replaces the root, keeping `play/`, `v*/`, versions.* and `.nojekyll`.
+
+## Languages (EN, DE, SK)
+
+English is the source and lives at the root. German and Slovak are built into `de/` and `sk/` by the same `build.mjs`:
+
+- Page text comes from `docs/i18n/<lang>/VISION.md` and `docs/i18n/<lang>/themes/<id>.md` (same structure as the English
+  docs; a test in `apps/web` checks that). `<!-- one-line comments -->` there are translator notes and are stripped.
+  The glossary is `docs/i18n/GLOSSARY.md`.
+- Hard-coded page strings (nav, headings, card titles, section intros, footer, alt text) live in `site/i18n.mjs`, one
+  table per language. The build fails if a language lacks a key, has an empty string, or if an inline gloss no longer matches its source sentence.
+- Every page gets `<html lang>`, a canonical URL, `hreflang` alternates (en, de, sk, x-default), `og:locale` and a header
+  switcher (EN/DE/SK). The switcher keeps you on the same page.
+- Progress (and versions.html) exist in English only. DE/SK pages link to them with a small "EN" tag and note;
+  the progress page's switcher points at the other languages' home pages.
+- Links into the demo carry `lang=de|sk` so the demo opens in the same language (the demo UI is translated, see `apps/web/src/i18n.ts`).
+- To add a language: add it to `LANGS`, `LANG_META` and `STR` in `site/i18n.mjs`, add `docs/i18n/<lang>/`, and add it to `apps/web/src/strings/` and `LANGS` in `apps/web/src/i18n.ts`.
 
 ## Old demo links
 
@@ -29,7 +46,7 @@ list in `build.mjs` when the app gains them. `/aftermath/cad-preview.html` is a 
 
 The build fails if any internal link or asset (href, src, CSS url()) in dist doesn't exist. Paths the deploy adds
 (play/, v*/ from versions.json, versions.html/json) are allowed. Version paths from versions.json are resolved
-against `--base`.
+against `--base`. The check walks every built page, German and Slovak included, and also confirms that every `hreflang` alternate points at a page that was built.
 
 ## Progress page
 
