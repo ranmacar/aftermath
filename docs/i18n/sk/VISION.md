@@ -37,7 +37,7 @@ Pre koho to je: pre ľudí, ktorí chcú pomalú hru o starostlivosti o miesto, 
 - **Úprimne o tom, čo je fikcia.** Koncepty označujeme ako koncepty a prototypy ako neotestované.
 - **Štandardne otvorené.** Kód MIT, návrhy hardvéru CERN-OHL-S-2.0, príbeh, grafika a dokumenty CC BY-SA 4.0. Pozri README.
 
-<!-- TRANSLATION-NOTE: „zastavaný“ pre „sealed“ (zapečatený). Alternatíva: „zapečatená pôda“ (EÚ termín). Sophia odporúča ponechať „zastavaný“; čaká na rozhodnutie Martina. -->
+<!-- TRANSLATION-NOTE: „zastavaný“ pre „sealed“ (zapečatený). Alternatíva: „zapečatená pôda“ (EÚ termín). Sophia odporúča ponechať „zastavaný“; Martin rozhodol: ponechať „zastavaný“. -->
 
 ## Témy
 

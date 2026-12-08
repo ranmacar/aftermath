@@ -1,11 +1,11 @@
 # Aftermath translation glossary (EN · DE · SK)
 
 One term, one translation, everywhere: landing page, theme pages, VISION and the demo UI (`apps/web/src/strings/`).
-Rows marked **?** were open questions; they are answered below. "Pending Martin" marks the three decisions still open.
+Rows marked **?** were open questions; they are answered below. Martin has decided the three remaining questions (register, sealed land, Condition); see the register rule and the table.
 
 ## Style rules
 
-- **Register:** German "du", Slovak "vy" (capital letters not used). This matches the Hexiles site and the friendly, direct tone of the English copy. Sophia confirmed this, except that she recommends "ty" for the Slovak **game UI** (site and docs stay "vy"). **Pending Martin:** a ready switch is in the review pack under `pending/`.
+- **Register:** German "du". Slovak: the landing site and the docs use "vy", the demo UI (`apps/web/src/strings/sk.ts`) uses "ty" (Martin's decision, 8 Dec 2026). Capital letters are not used for vy/ty. Do not mix vy and ty within the demo UI.
 - **Numbers:** decimal comma in German and Slovak (1,5 ha). Thousands separator is a space in Slovak and a point in German where a number needs one.
 - **Typography:** in German and Slovak a non-breaking space (U+00A0) sits between a number and its unit (5 %, 60 m, 1,5 ha, 3 T / 3 d) and inside dates (8. Dez. 2026).
 - **Counts in lists:** resource lists are written "3× food" (`listText` in `loop-ui.ts`), which avoids Slovak case endings after numerals.
@@ -44,12 +44,12 @@ Rows marked **?** were open questions; they are answered below. "Pending Martin"
 | food forest | Waldgarten | lesná záhrada | Sophia: keep both (standard rendering of "forest garden"); "jedlý les" is the permaculture-community word, Martin may flip it |
 | swale | Swale (explained) | swale (explained) | No common word in either language; explained in brackets at first use |
 | agroforestry | Agroforst | agrolesníctvo | |
-| sealed (built-over land) | versiegelt | zastavané | **Pending Martin:** Sophia recommends keeping zastavané; alternative zapečatené. Switch in the review pack `pending/` |
+| sealed (built-over land) | versiegelt | zastavané | Martin decided: keep zastavané (Sophia's recommendation) |
 | permission by performance | Genehmigung durch Leistung | povolenie podľa výkonu | |
 | long game | das lange Spiel | dlhá hra | |
 | open design | Offenes Design | Otvorený dizajn | |
 | survivor(s) | Überlebende | preživší | |
-| Condition (health/stamina in Loop) | Kondition | Kondícia | Slovak Kondícia stays. **Pending Martin (DE only):** Sophia recommends Verfassung (Kondition means fitness). Switch in the review pack `pending/` |
+| Condition (health/stamina in Loop) | Kondition | Kondícia | Martin decided: keep Kondition in German; Slovak Kondícia stays |
 | Map / Look / Build / Farm / Loop (screens) | Karte / Ansicht / Bauen / Farm / Loop | Mapa / Pohľad / Stavba / Farma / Loop | Look = photoreal 3D view. Sophia: keep Ansicht / Pohľad; not "3D" (Build is 3D too) |
 | Water edge | Ufer | Breh | Sophia: keep |
 | Free maps only | Nur kostenlose Karten | Len bezplatné mapy | Unlock button: no password needed |

@@ -2,7 +2,7 @@ import type { Strings } from "./en.ts";
 
 /**
  * Deutsch. Anrede „du“ (wie die Hexiles-Seite). Glossar: docs/i18n/GLOSSARY.md.
- * Mit „// ?“ markierte Zeilen waren unsicher; Sophias Antwort steht jeweils dahinter (pending = wartet auf Martin).
+ * Mit „// ?“ markierte Zeilen waren unsicher; Sophias Antwort steht jeweils dahinter (Martin hat entschieden: „Kondition“ bleibt).
  */
 export const de: Strings = {
   "lang.label": "Sprache",
@@ -109,7 +109,7 @@ export const de: Strings = {
   "hex.at.city": "am Stadtrand",
 
   "loop.day": "Tag {d}",
-  "loop.condition": "Kondition", // ? „Condition“ = Gesundheit/Ausdauer der Figur. Sophia empfiehlt „Verfassung“; pending (Martin).
+  "loop.condition": "Kondition", // ? „Condition“ = Gesundheit/Ausdauer der Figur. Sophia empfiehlt „Verfassung“; Martin hat entschieden: „Kondition“ bleibt.
   "loop.storm": "Sturm",
   "loop.stormIn": "Sturm in {d} T",
   "loop.pod": "Kapsel",
