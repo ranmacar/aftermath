@@ -1,10 +1,11 @@
 name: GitHub Pages (versioned)
 
 # Deploys to the gh-pages branch (Settings → Pages → "Deploy from a branch" → gh-pages / root):
-#   push to main          → /aftermath/play/       (latest demo) + landing site (site/) at /aftermath/
+#   push to main          → /play/                 (latest demo) + landing site (site/) at /
+#                                                  Custom domain aftermath.arbolis.tv (CNAME file at the gh-pages root), so the site is served from the root.
 #                                                  (v*/ subfolders and play/ are preserved by each other)
-#   push of a tag v*      → /aftermath/<tag>/      e.g. /aftermath/v0.1.0/
-#   workflow_dispatch     → rebuild any ref. A ref "v*" goes to /aftermath/<ref>/, "main" goes to play/ plus the landing at the root.
+#   push of a tag v*      → /<tag>/                e.g. /v0.1.0/
+#   workflow_dispatch     → rebuild any ref. A ref "v*" goes to /<ref>/, "main" goes to play/ plus the landing at the root.
 # Tags created before this workflow existed (e.g. v0.1.0) are built by running it manually:
 #   Actions → "GitHub Pages (versioned)" → Run workflow → ref = v0.1.0
 # The workflow file always comes from the default branch. Only the checked-out app source comes from `ref`.
@@ -31,7 +32,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REPO_BASE: /${{ github.event.repository.name }}/ # /aftermath/
+  REPO_BASE: / # root: the site lives on the custom domain https://aftermath.arbolis.tv (was /aftermath/ on ranmacar.github.io)
+  SITE_URL: https://aftermath.arbolis.tv # canonical, hreflang and og:url host for the landing site
+  CUSTOM_DOMAIN: aftermath.arbolis.tv # written to gh-pages:/CNAME
 
 jobs:
   deploy:
@@ -121,6 +124,10 @@ jobs:
             packageVersion: process.env.pkgver, path: process.env.BASE, builtAt: new Date().toISOString() };
           if (process.env.TARGET === 'play') { entry.version = 'latest'; data.latest = entry; }
           else data.versions = [entry, ...data.versions.filter((v) => v.version !== entry.version)];
+          // Entries written before the move to the custom domain carry /aftermath/; strip it so links point at the root.
+          const unprefix = (v) => v && { ...v, path: String(v.path).replace(/^\/aftermath(?=\/)/, '') };
+          if (data.latest) data.latest = unprefix(data.latest);
+          data.versions = data.versions.map(unprefix);
           const key = (v) => v.version.replace(/^v/, '').split(/[.-]/).map((x) => (/^\d+$/.test(x) ? x.padStart(6, '0') : x)).join('.');
           data.versions.sort((a, b) => key(b).localeCompare(key(a)));
           fs.writeFileSync(f, JSON.stringify(data, null, 2) + '\n');
@@ -139,12 +146,15 @@ jobs:
       - name: Build landing site into the root (main only)
         if: steps.t.outputs.target == 'play'
         run: |
-          node src/site/build.mjs --base "$REPO_BASE" --play "${REPO_BASE}play/" --versions site/versions.json
+          node src/site/build.mjs --base "$REPO_BASE" --play "${REPO_BASE}play/" --versions site/versions.json --site "$SITE_URL"
           # replace root files except the demo, version folders and index files
           rsync -a --checksum --delete \
             --exclude '/play/' --exclude '/v[0-9]*/' --exclude '/versions.json' --exclude '/versions.html' \
-            --exclude '/.nojekyll' --exclude '/.git' \
+            --exclude '/.nojekyll' --exclude '/.git' --exclude '/CNAME' \
             src/site/dist/ site/
+
+      - name: Custom domain (CNAME)
+        run: printf '%s\n' "$CUSTOM_DOMAIN" > site/CNAME
 
       - name: Commit and push gh-pages
         env:

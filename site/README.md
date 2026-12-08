@@ -2,21 +2,24 @@
 
 Static pages built from docs/VISION.md, docs/themes/*.md and git history (devlog). No dependencies.
 
-    node site/build.mjs --base /aftermath/ --play /aftermath/play/ [--versions path/to/versions.json] [--ref HEAD]
-                        [--site https://ranmacar.github.io] [--novels]
+    node site/build.mjs --base / --play /play/ [--versions path/to/versions.json] [--ref HEAD]
+                        [--site https://aftermath.arbolis.tv] [--novels]
 
 Output: `site/dist` (gitignored). Without `--versions` it reads `origin/gh-pages:versions.json`.
 
-## URL layout on GitHub Pages
+## URL layout (custom domain https://aftermath.arbolis.tv, served from the root)
 
-- `/aftermath/` landing (this site), `/aftermath/themes/<id>/`, `/aftermath/progress/`
-- `/aftermath/de/`, `/aftermath/sk/` and `/aftermath/{de,sk}/themes/<id>/`: German and Slovak versions (English stays at the root)
-- `/aftermath/play/` latest demo (built from main with `--base /aftermath/play/`)
-- `/aftermath/v0.1.0/` and other `v*` tags, unchanged
-- `/aftermath/versions.html|json` list of deployed versions; `latest` now points at `/aftermath/play/`
+- `/` landing (this site), `/themes/<id>/`, `/progress/`
+- `/de/`, `/sk/` and `/{de,sk}/themes/<id>/`: German and Slovak versions (English stays at the root)
+- `/play/` latest demo (built from main with `--base /play/`)
+- `/v0.1.0/` and other `v*` tags. `v0.1.0` was built with the old `/aftermath/` prefix baked into its asset paths, so it
+  only works if rebuilt (Actions → GitHub Pages (versioned) → Run workflow → ref = v0.1.0).
+- `/versions.html|json` list of deployed versions; `latest` points at `/play/`
+
+The old address `ranmacar.github.io/aftermath/` used the prefix `/aftermath/`; that is gone since the move.
 
 `.github/workflows/pages.yml`: a push to main builds the demo into `play/`, updates versions.*, then builds this site
-and replaces the root, keeping `play/`, `v*/`, versions.* and `.nojekyll`.
+and replaces the root, keeping `play/`, `v*/`, versions.*, `.nojekyll` and `CNAME` (the custom domain).
 
 ## Languages (EN, DE, SK)
 

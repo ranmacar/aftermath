@@ -63,11 +63,11 @@ function termuxLocation(): Plugin {
 }
 
 export default defineConfig({
-  // GitHub Pages project site: https://ranmacar.github.io/aftermath/ (latest) and /aftermath/<tag>/.
-  // PAGES_BASE wins (set by .github/workflows/pages.yml), else GITHUB_PAGES=1 → /aftermath/, else /.
+  // Custom domain https://aftermath.arbolis.tv: the demo is served at /play/ (version folders at /<tag>/).
+  // PAGES_BASE wins (set by .github/workflows/pages.yml), else GITHUB_PAGES=1 → /play/ (the deployed demo), else /.
   base:
     process.env.PAGES_BASE ||
-    (process.env.GITHUB_PAGES === "1" ? "/aftermath/" : "/"),
+    (process.env.GITHUB_PAGES === "1" ? "/play/" : "/"),
   plugins: [termuxLocation()],
   server: {
     host: true,

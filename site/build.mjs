@@ -1,13 +1,13 @@
 // Builds the static landing site into site/dist from docs/ and git history. No deps.
-// Usage: node site/build.mjs [--base /aftermath/] [--play /aftermath/play/] [--versions f] [--site https://ranmacar.github.io] [--novels]
+// Usage: node site/build.mjs [--base /] [--play /play/] [--versions f] [--site https://aftermath.arbolis.tv] [--novels]
 // Languages: English at the root, German at <base>de/ and Slovak at <base>sk/ (docs/i18n/<lang>/ and site/i18n.mjs).
 import fs from 'node:fs'; import path from 'node:path'; import {execSync} from 'node:child_process';
 import {LANGS, LANG_META, STR} from './i18n.mjs';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i+1] : d; };
-const BASE = arg('--base', '/aftermath/'), PLAY = arg('--play', '/aftermath/play/');
+const BASE = arg('--base', '/'), PLAY = arg('--play', '/play/'); // root: custom domain https://aftermath.arbolis.tv (was /aftermath/ on ranmacar.github.io)
 const VERSIONS = arg('--versions', '');
-const SITE = arg('--site', 'https://ranmacar.github.io');
+const SITE = arg('--site', 'https://aftermath.arbolis.tv');
 const REPO = 'https://github.com/ranmacar/aftermath';
 const out = path.join(root, 'site/dist'); fs.rmSync(out, {recursive:true, force:true}); fs.mkdirSync(out, {recursive:true});
 const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -96,8 +96,9 @@ const art = (L, slot, {eager=false, decorative=false}={}) => `<figure class="art
 
 // --- data shared by all languages
 let versions = {versions:[]}; try { versions = JSON.parse(VERSIONS ? fs.readFileSync(VERSIONS,'utf8') : execSync('git show origin/gh-pages:versions.json',{cwd:root}).toString()); } catch {}
-// versions.json paths carry the deploy prefix (/aftermath/v0.1.0/); resolve them against BASE so any --base works.
-const vpath = p => BASE + String(p).replace(/^\/[^/]+\//, '');
+// versions.json paths are root-relative (/play/, /v0.1.0/); older entries still carry the old project prefix (/aftermath/v0.1.0/).
+// Drop that prefix, then resolve against BASE so any --base works.
+const vpath = p => BASE + String(p).replace(/^\/aftermath(?=\/)/, '').replace(/^\//, '');
 const log = execSync(`git log --format=%H%x09%ad%x09%s --date=short ${arg('--ref','HEAD')}`,{cwd:root}).toString().trim().split('\n').map(l=>{const [h,d,s]=l.split('\t');return {h,d,s};});
 const tags = {}; execSync('git tag --format="%(refname:short) %(objectname)"',{cwd:root}).toString().trim().split('\n').filter(Boolean).forEach(l=>{const [t,h]=l.split(' ');tags[h]=t;});
 const human = (d, L = 'en') => { const [y,m,dd] = String(d).slice(0,10).split('-'); return fill(STR[L].dateFmt, {d: +dd, m: STR[L].months[m-1], y}); };
