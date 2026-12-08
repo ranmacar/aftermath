@@ -1,7 +1,56 @@
 /* Aftermath landing: drop-in replacement for the :root block in site/style.css.
    Direction: "first light after the storm". Warm paper, soil-dark ink, regrowth green for action,
    dawn amber only for the hero band and highlights. All text pairs pass WCAG AA (see suggestions.md). */
-@import url("fonts/fonts.css"); /* or inline the @font-face rules; copy aftermath-design/fonts/ to site/fonts/ */
+/* Font faces inlined from fonts/fonts.css (no extra request before the fonts load). Keep in sync with that file. */
+/* Self-hosted, SIL OFL 1.1. latin + latin-ext (covers ä ö ü ß č š ž ľ ĺ ŕ ô ť ď ň ý). */
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(fonts/Fraunces-600-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(fonts/Fraunces-600-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/SourceSans3-400-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/SourceSans3-400-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(fonts/SourceSans3-600-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(fonts/SourceSans3-600-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 :root{
   /* colour: light page */
   --bg:#F3EFE6;        /* paper */
@@ -53,7 +102,7 @@ p,li{max-width:var(--measure)}
 .brand{order:1}.lang{order:2;display:flex;gap:2px;margin-left:auto}.links{order:3;flex:1 1 100%;flex-wrap:wrap;gap:var(--s-1) var(--s-4)}
 .lang a{color:var(--night-fg);text-decoration:none;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;font-size:.85rem;font-weight:600;letter-spacing:.04em;border-radius:999px}
 .lang a[aria-current]{box-shadow:inset 0 -2px var(--dawn);color:var(--dawn)}
-.lang-tag{font-size:.7rem;font-weight:600;letter-spacing:.06em;border:1px solid currentColor;border-radius:4px;padding:0 .3em;margin-left:.35em;opacity:.8}
+.lang-tag{font-size:.7rem;font-weight:600;letter-spacing:.06em;border:1px solid currentColor;border-radius:4px;padding:0 .3em;margin-left:.35em}
 .lang-note{display:block;font-size:var(--fs--1);color:var(--muted);margin-top:var(--s-1)}
 .versions .lang-tag{margin-left:.5em}
 @media(min-width:760px){.links{order:2;flex:0 1 auto}.lang{order:3;margin-left:0}}
@@ -116,3 +165,4 @@ footer a{display:inline-block;padding:var(--s-3) var(--s-1)}footer p{margin:var(
 .brand{min-height:48px;display:inline-flex;align-items:center}
 
 .secondary{display:inline-flex;align-items:center;min-height:44px;margin-left:var(--s-3);font-weight:600}
+.hero .secondary{color:var(--dawn)} /* GitHub link on the night hero: 8.1:1 (accent green was 2.6:1) */
