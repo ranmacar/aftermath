@@ -26,7 +26,7 @@ const placeIn = (kind: "to" | "from" | "at", type: Hex["type"]) => t(`hex.${kind
 const minus = (n: number) => String(n).replace("-", "−");
 /** "food:3|wood:2" → "3 food, 2 wood" in the current language. */
 function listText(enc: string): string {
-  const parts = enc.split("|").filter(Boolean).map((x) => { const [r, n] = x.split(":"); return `${n} ${resName(r as Res)}`; });
+  const parts = enc.split("|").filter(Boolean).map((x) => { const [r, n] = x.split(":"); return `${n}× ${resName(r as Res)}`; });
   return parts.length ? parts.join(", ") : t("ev.nothing");
 }
 const stormWhen = (w: number) => (w === 1 ? t("ev.stormTomorrow") : t("ev.stormInDays", { days: tn("n.day", w) }));

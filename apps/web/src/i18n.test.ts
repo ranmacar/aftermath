@@ -153,12 +153,12 @@ test("plural categories: English/German one vs other, Slovak one/few/other, frac
   assert.deepEqual(cats("sk"), ["other", "one", "few", "few", "other", "other", "frac"]);
   assert.equal(tnFor("en", "n.day", 1), "1 day");
   assert.equal(tnFor("en", "n.day", 2), "2 days");
-  assert.equal(tnFor("de", "n.day", 1), "1 Tag");
-  assert.equal(tnFor("de", "n.day", 1.5), "1,5 Tage");
-  assert.equal(tnFor("sk", "n.day", 1), "1 deň");
-  assert.equal(tnFor("sk", "n.day", 3), "3 dni");
-  assert.equal(tnFor("sk", "n.day", 5), "5 dní");
-  assert.equal(tnFor("sk", "n.day", 1.5), "1,5 dňa");
+  assert.equal(tnFor("de", "n.day", 1), "1\u00a0Tag");
+  assert.equal(tnFor("de", "n.day", 1.5), "1,5\u00a0Tage");
+  assert.equal(tnFor("sk", "n.day", 1), "1\u00a0deň");
+  assert.equal(tnFor("sk", "n.day", 3), "3\u00a0dni");
+  assert.equal(tnFor("sk", "n.day", 5), "5\u00a0dní");
+  assert.equal(tnFor("sk", "n.day", 1.5), "1,5\u00a0dňa");
   assert.equal(tnFor("sk", "loop.recap.storms", 3, {}), "<strong>3</strong> prečkané búrky");
   // Every counted noun has all four forms in every language.
   for (const l of LANGS) for (const base of ["n.day", "loop.recap.days", "loop.recap.collapses", "loop.recap.storms"])
@@ -167,7 +167,7 @@ test("plural categories: English/German one vs other, Slovak one/few/other, frac
 
 test("t(): fills params, falls back to English and then to the key, formats numbers by language", () => {
   assert.equal(tFor("de", "cell.zoom", { res: 10 }), "Hineinzoomen · H3 r10");
-  assert.equal(tFor("sk", "digout.signal", { pct: 42 }), "Signál kapsuly · 42 %");
+  assert.equal(tFor("sk", "digout.signal", { pct: 42 }), "Signál kapsuly · 42\u00a0%");
   assert.equal(tFor("en", "loop.day", { d: 3 }), "Day 3");
   assert.equal(tFor("en", "loop.day"), "Day {d}"); // unknown params are left visible, not blanked
   assert.equal(tFor("de", "no.such.key" as never), "no.such.key");
@@ -213,5 +213,13 @@ test("docs/i18n: German and Slovak pages exist and mirror the English structure 
     assert.equal(b.bullets, a.bullets, `${l}/VISION.md bullets`);
     assert.equal(b.links, a.links, `${l}/VISION.md links`);
     for (const word of ["Aftermath", "Agrokruh", "Arbolis"]) assert.ok(tr.includes(word), `${l}/VISION.md lost the name ${word}`);
+  }
+});
+
+test("typography: German and Slovak put a non-breaking space between a number and its unit", () => {
+  // Sophia's typography rule: NBSP between a number or placeholder and %, m, ha, T/d (and spelled-out day words).
+  const unit = /(?<=[\d}]) (?=(%|m\b|ha\b|T\b|d\b|FPS\b|Et\.|posch\.|Tag|Tage|Tagen|deň|dni|dní|dňa))/u;
+  for (const l of ["de", "sk"] as const) {
+    for (const [k, v] of Object.entries(TABLES[l])) assert.ok(!unit.test(v), `${l}:${k} has a plain space before a unit: ${JSON.stringify(v)}`);
   }
 });
