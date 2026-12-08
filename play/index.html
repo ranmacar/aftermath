@@ -10,38 +10,45 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <link rel="icon" href="data:," />
     <title>Aftermath</title>
-    <script type="module" crossorigin src="/aftermath/play/assets/main-Dy1mzVdb.js"></script>
+    <script type="module" crossorigin src="/aftermath/play/assets/main-BTA8tgQ1.js"></script>
     <link rel="modulepreload" crossorigin href="/aftermath/play/assets/ExtrasAsMetadata-BQIShTGi.js">
-    <link rel="stylesheet" crossorigin href="/aftermath/play/assets/main-BJUeWpHo.css">
+    <link rel="stylesheet" crossorigin href="/aftermath/play/assets/main-DlUwyN5h.css">
   </head>
   <body>
     <div id="digout" class="digout" aria-hidden="true">
       <canvas id="digout-canvas" class="digout-canvas"></canvas>
-      <p id="digout-title" class="digout-title">Basement</p>
+      <p id="digout-title" class="digout-title" data-i18n="digout.basement.title">Basement</p>
       <p id="digout-hint" class="digout-hint"></p>
       <p id="digout-signal" class="digout-signal">…</p>
-      <button type="button" id="digout-fwd" class="digout-fwd">Hold to dig</button>
-      <button type="button" id="digout-skip" class="digout-skip">Skip</button>
+      <div class="digout-lang" data-lang-switch></div>
+      <button type="button" id="digout-fwd" class="digout-fwd" data-i18n="digout.fwd">Hold to dig</button>
+      <button type="button" id="digout-skip" class="digout-skip" data-i18n="digout.skip">Skip</button>
     </div>
     <div id="map"></div>
     <header class="chrome">
-      <span class="wordmark">Aftermath</span>
-      <nav class="modes" aria-label="Map modes">
-        <button type="button" id="mode-map" class="mode is-on">Map</button>
-        <button type="button" id="mode-look" class="mode" disabled>Look</button>
-        <button type="button" id="mode-walk" class="mode" disabled>Build</button>
-        <button type="button" id="mode-habitat" class="mode" disabled>Farm</button>
-        <button type="button" id="mode-loop" class="mode" disabled>Loop</button>
+      <div class="chrome-top">
+        <span class="wordmark">Aftermath</span>
+        <div data-lang-switch></div>
+      </div>
+      <nav class="modes" aria-label="Map modes" data-i18n-aria="modes.aria">
+        <button type="button" id="mode-map" class="mode is-on" data-i18n="mode.map">Map</button>
+        <button type="button" id="mode-look" class="mode" disabled data-i18n="mode.look">Look</button>
+        <button type="button" id="mode-walk" class="mode" disabled data-i18n="mode.walk">Build</button>
+        <button type="button" id="mode-habitat" class="mode" disabled data-i18n="mode.habitat">Farm</button>
+        <button type="button" id="mode-loop" class="mode" disabled data-i18n="mode.loop">Loop</button>
       </nav>
       <p id="status" class="status" hidden></p>
       <p id="cell" class="cell">H3 r10</p>
     </header>
     <div id="view3d" class="view3d" aria-hidden="true">
       <div id="view3d-canvas" class="view3d-canvas"></div>
-      <button type="button" id="view3d-close" class="view3d-close">Map</button>
-      <button type="button" id="view3d-walk" class="view3d-walk">Build</button>
-      <button type="button" id="view3d-habitat" class="view3d-habitat">Farm</button>
-      <button type="button" id="view3d-loop" class="view3d-loop">Loop</button>
+      <div class="view3d-nav">
+        <button type="button" id="view3d-loop" class="view3d-loop" data-i18n="mode.loop">Loop</button>
+        <button type="button" id="view3d-habitat" class="view3d-habitat" data-i18n="mode.habitat">Farm</button>
+        <button type="button" id="view3d-walk" class="view3d-walk" data-i18n="mode.walk">Build</button>
+        <button type="button" id="view3d-close" class="view3d-close" data-i18n="mode.map">Map</button>
+      </div>
+      <div class="view3d-lang" data-lang-switch></div>
       <p id="view3d-label" class="view3d-label"></p>
       <p id="view3d-error" class="view3d-error" hidden></p>
       <div id="view3d-credits" class="view3d-credits"></div>
@@ -50,20 +57,23 @@
       <canvas id="walk-canvas" class="walk-canvas"></canvas>
       <div class="walk-hud">
         <p id="walk-label" class="walk-label"></p>
-        <p id="walk-help" class="walk-help">WASD move · Shift run · Space jump · Hold Space to fly · Drag to look · [ ] time · P pause</p>
+        <p id="walk-help" class="walk-help" data-i18n="walk.help.kbd">WASD move · Shift run · Space jump · Hold Space to fly · Drag to look · [ ] time · P pause</p>
       </div>
-      <button type="button" id="walk-look" class="walk-look">Look</button>
-      <button type="button" id="walk-map" class="walk-map">Map</button>
+      <div class="walk-nav">
+        <button type="button" id="walk-look" class="walk-look" data-i18n="mode.look">Look</button>
+        <button type="button" id="walk-map" class="walk-map" data-i18n="mode.map">Map</button>
+      </div>
+      <div class="walk-lang" data-lang-switch></div>
       <button type="button" id="walk-act" class="walk-act" hidden>
-        <span id="walk-act-label">Hold</span>
+        <span id="walk-act-label" data-i18n="walk.actDefault">Hold</span>
         <span class="walk-act-fill" id="walk-act-fill"></span>
       </button>
       <div class="walk-touch">
-        <div id="walk-stick" class="walk-stick" aria-label="Move">
+        <div id="walk-stick" class="walk-stick" aria-label="Move" data-i18n-aria="walk.stick">
           <div id="walk-stick-knob" class="walk-stick-knob"></div>
         </div>
         <div class="walk-actions">
-          <button type="button" id="walk-jump" class="walk-jump">Jump</button>
+          <button type="button" id="walk-jump" class="walk-jump" data-i18n="walk.jump">Jump</button>
         </div>
       </div>
     </div>
