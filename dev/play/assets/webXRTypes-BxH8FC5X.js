@@ -1,0 +1,1 @@
+var I;(function(N){N[N.ENTERING_XR=0]="ENTERING_XR",N[N.EXITING_XR=1]="EXITING_XR",N[N.IN_XR=2]="IN_XR",N[N.NOT_IN_XR=3]="NOT_IN_XR"})(I||(I={}));var _;(function(N){N[N.NOT_TRACKING=0]="NOT_TRACKING",N[N.TRACKING_LOST=1]="TRACKING_LOST",N[N.TRACKING=2]="TRACKING"})(_||(_={}));export{I as W,_ as a};
