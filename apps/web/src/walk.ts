@@ -38,6 +38,17 @@ import { carveTerrainPit, setTerrainPitFraction } from "./carve";
 import { type LoopUi, loopToSettlement, mountLoop } from "./loop-ui";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { t } from "./i18n";
+import type { WalkXr } from "./walk-xr";
+import {
+  type Locomotion,
+  type XrSystemLike,
+  immersiveVrSupported,
+  otherLocomotion,
+  readLocomotion,
+  showVrButton,
+  vrParam,
+  writeLocomotion,
+} from "./xr";
 
 type WalkHandle = {
   /** loop: run the demo loop (pod panel) on the Build layout instead of the hold-to-complete quests. */
@@ -277,6 +288,37 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
   const map: HTMLElement = mapBtn;
   const act: HTMLElement = actBtn;
   const actLabel: HTMLElement = actLabelNode;
+  // VR (Quest browser etc.): shown only when the browser can start immersive-vr, or with ?vr=1.
+  const vrBtn = document.getElementById("walk-vr");
+  const vrMoveBtn = document.getElementById("walk-vr-move");
+  const vrStore = ((): Storage | null => {
+    try {
+      return typeof localStorage === "undefined" ? null : localStorage;
+    } catch {
+      return null;
+    }
+  })();
+  let locomotion: Locomotion = readLocomotion(vrStore);
+  let walkXr: WalkXr | null = null;
+  let lazyXr: (() => Promise<WalkXr>) | null = null;
+  let vrSupported: Promise<boolean> | null = null;
+  let openGen = 0;
+  const syncVrMoveBtn = (): void => {
+    if (!vrMoveBtn) return;
+    const key = locomotion === "smooth" ? "vr.move.smooth" : "vr.move.teleport";
+    vrMoveBtn.dataset.i18n = key; // the language switcher re-reads this
+    vrMoveBtn.textContent = t(key);
+  };
+  const hideVr = (): void => {
+    if (vrBtn) vrBtn.hidden = true;
+    if (vrMoveBtn) vrMoveBtn.hidden = true;
+  };
+  const dropXr = (): void => {
+    lazyXr = null;
+    walkXr?.dispose();
+    walkXr = null;
+    hideVr();
+  };
 
   let stickX = 0;
   let stickY = 0;
@@ -379,6 +421,8 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
     actProgress = 0;
     loopUi?.dispose();
     loopUi = null;
+    openGen += 1;
+    dropXr();
     sceneDispose?.();
     sceneDispose = null;
     engine?.stopRenderLoop();
@@ -447,6 +491,8 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
 
     if (!open || cellId !== cell) return;
     label.textContent = `${modeLabel} · ${cell}`;
+    const gen = ++openGen;
+    dropXr();
     sceneDispose?.();
     engine?.dispose();
 
@@ -921,6 +967,8 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       scene,
     );
     camera.setTarget(new Vector3(0, originY + 1.1, 0));
+    // Whatever the eye is: the Walk camera, or the headset while in VR (sun disc, cloud cover, markers).
+    let viewer: { position: InstanceType<typeof Vector3> } = camera;
     canvas.tabIndex = 0;
     canvas.style.outline = "none";
     // Mouse look only — we own WASD ourselves (Babylon keyboard fight KeyD).
@@ -972,7 +1020,7 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       const sv = sunVector(lat, clockHours);
       // Cloud cover on the line from the camera to the sun, eased so light never snaps.
       const rawCover = cloudCover(
-        { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+        { x: viewer.position.x, y: viewer.position.y, z: viewer.position.z },
         sv,
         clouds.rotation.y,
       );
@@ -1033,9 +1081,9 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       const far = 420;
       const above = sv.up > 0.012;
       sunDisc.position.set(
-        camera.position.x + sv.east * far,
-        camera.position.y + sv.up * far,
-        camera.position.z + sv.north * far,
+        viewer.position.x + sv.east * far,
+        viewer.position.y + sv.up * far,
+        viewer.position.z + sv.north * far,
       );
       sunDisc.isVisible = above;
       const sg = sunGlow(look, sv.elevation, cover);
@@ -1053,9 +1101,9 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
         // One boxed map: keep it on the camera, light placed up-sun of it.
         const dist = 110;
         sun.position.set(
-          camera.position.x - look.x * dist,
-          camera.position.y - 5 - look.y * dist,
-          camera.position.z - look.z * dist,
+          viewer.position.x - look.x * dist,
+          viewer.position.y - 5 - look.y * dist,
+          viewer.position.z - look.z * dist,
         );
       }
     };
@@ -1115,6 +1163,7 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
         fly: () => {
           flying = true;
         },
+        xr: () => walkXr,
       };
     }
     writeCam(cell, layout, camera);
@@ -1271,12 +1320,13 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       const q = currentQuest(settlement);
       if (!q) return null;
       const spot = INTERACT[q.id];
-      const dx = camera.position.x - spot.x;
-      const dz = camera.position.z - spot.z;
+      const dx = viewer.position.x - spot.x;
+      const dz = viewer.position.z - spot.z;
       if (Math.hypot(dx, dz) > spot.r) return null;
       return q;
     }
 
+    let lastNear = false;
     scene.registerBeforeRender(() => {
       const dt = Math.min(0.05, eng.getDeltaTime() / 1000);
       if (!clockPaused) clockHours = wrapHours(clockHours + (dt * 24) / DAY_SECONDS);
@@ -1318,7 +1368,9 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       }
 
       const inputScale = Math.min(1, Math.hypot(mx, mz));
-      if (flying) {
+      if (walkXr?.active) {
+        // In VR the headset and the controllers move the eye (walk-xr.ts); no gravity or jumps here.
+      } else if (flying) {
         const speed = (running ? FLY_FAST : FLY_SPEED) * dt * inputScale;
         if (mx !== 0 || mz !== 0) {
           const forward = camera.getDirection(Vector3.Forward());
@@ -1391,6 +1443,9 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       }
 
       const q = nearCurrent();
+      // In VR the Hold prompt is not visible: a buzz says "you can act here (hold the trigger)".
+      if (q && !lastNear && walkXr?.active) walkXr.pulse(0.5, 80);
+      lastNear = q !== null;
       if (q) {
         act.hidden = false;
         actLabel.textContent = t(`quest.${q.id}.prompt`);
@@ -1407,6 +1462,7 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
         if (p >= 1) {
           settlement = applyQuest(cellId, q.id);
           syncVisuals(settlement);
+          if (walkXr?.active) walkXr.pulse(1, 160);
           actHeld = false;
           actProgress = 0;
           act.style.setProperty("--p", "0");
@@ -1420,6 +1476,84 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
       scene.render();
     };
     eng.runRenderLoop(loop);
+
+    // VR: build the XR helper up front (the session has to start inside the button's click),
+    // and only where the button will show, so browsers without WebXR are untouched.
+    const vrMode = vrParam(location.search);
+    if (vrBtn && vrMode !== "off") {
+      const xrSystem = (navigator as unknown as { xr?: XrSystemLike }).xr;
+      void (async () => {
+        const supported = await (vrSupported ??= immersiveVrSupported(xrSystem));
+        if (gen !== openGen || !showVrButton(vrMode, supported)) return;
+        let made: WalkXr | null = null;
+        const makeXr = async (): Promise<WalkXr> => {
+          // Own chunk: only browsers that show the VR button download the WebXR code.
+          const { createWalkXr } = await import("./walk-xr");
+          return createWalkXr({
+            scene,
+            camera,
+            eyeHeight: eyeH,
+            stepHeight: STEP_HEIGHT,
+            walkSpeed: WALK_SPEED,
+            floorAt,
+            shadows,
+            cloudMat,
+            locomotion,
+            debug: DEBUG_WALK,
+            onLocomotion: (value) => {
+              locomotion = value;
+              writeLocomotion(vrStore, value);
+              syncVrMoveBtn();
+            },
+            onTrigger: (down) => {
+              actHeld = down;
+              if (!down) actProgress = 0;
+            },
+            onState: (inXr) => {
+              viewer = inXr && made ? made.camera : camera;
+              if (!inXr) {
+                clearMoveKeys();
+                vy = 0;
+                grounded = true;
+                flying = false;
+                writeCam(cell, layout, camera);
+                syncHud();
+              }
+            },
+          });
+        };
+        if (xrSystem && supported) {
+          try {
+            made = await makeXr();
+          } catch (err) {
+            if (DEBUG_WALK) console.info("[xr] setup failed", err);
+          }
+        } else if (xrSystem) {
+          // ?vr=1 where the check said no: set up on the first click instead of on load.
+          let pending: Promise<WalkXr> | null = null;
+          lazyXr = () =>
+            (pending ??= makeXr().then((x) => {
+              made = x;
+              if (gen !== openGen) {
+                x.dispose();
+                throw new Error("closed");
+              }
+              walkXr = x;
+              return x;
+            }));
+        }
+        if (gen !== openGen) {
+          made?.dispose();
+          return;
+        }
+        walkXr = made;
+        vrBtn.hidden = false;
+        if (vrMoveBtn) {
+          syncVrMoveBtn();
+          vrMoveBtn.hidden = false;
+        }
+      })();
+    }
     const onResize = (): void => eng.resize();
     window.addEventListener("resize", onResize);
     sceneDispose = () => {
@@ -1442,6 +1576,35 @@ export function attachWalk(handlers: { onLook?: () => void; onMap?: () => void; 
   map.addEventListener("click", () => {
     close();
     handlers.onMap?.();
+  });
+  vrBtn?.addEventListener("click", () => {
+    const note = (text: string): void => {
+      if (helpNode) helpNode.textContent = text;
+      else label.textContent = text;
+    };
+    const start = walkXr ? walkXr.enter() : lazyXr ? lazyXr().then((x) => x.enter()) : null;
+    if (!start) {
+      note(t("vr.unavailable"));
+      return;
+    }
+    start.catch(async (err: unknown) => {
+      // ?vr=1 on a browser that cannot do immersive-vr ends up here: say so plainly.
+      const supported = await (vrSupported ?? Promise.resolve(false));
+      note(
+        supported
+          ? t("vr.failed", { msg: err instanceof Error ? err.message : String(err) })
+          : t("vr.unavailable"),
+      );
+    });
+  });
+  vrMoveBtn?.addEventListener("click", () => {
+    const next = otherLocomotion(locomotion);
+    if (walkXr) walkXr.setLocomotion(next);
+    else {
+      locomotion = next;
+      writeLocomotion(vrStore, next);
+      syncVrMoveBtn();
+    }
   });
   const holdAct = (on: boolean) => () => {
     actHeld = on;
