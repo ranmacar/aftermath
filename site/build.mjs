@@ -8,6 +8,9 @@ const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? proces
 const BASE = arg('--base', '/'), PLAY = arg('--play', '/play/'); // root: custom domain https://aftermath.arbolis.tv (was /aftermath/ on ranmacar.github.io)
 const VERSIONS = arg('--versions', '');
 const SITE = arg('--site', 'https://aftermath.arbolis.tv');
+// The dev copy of the site (dev branch → /dev/): links to the released versions stay at the root, and no sitemap
+// is written, so only the root sitemap (which never lists /dev/) exists.
+const DEV = process.argv.includes('--dev');
 const REPO = 'https://github.com/ranmacar/aftermath';
 const out = path.join(root, 'site/dist'); fs.rmSync(out, {recursive:true, force:true}); fs.mkdirSync(out, {recursive:true});
 const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -111,7 +114,7 @@ const art = (L, slot, {eager=false, decorative=false}={}) => `<figure class="art
 let versions = {versions:[]}; try { versions = JSON.parse(VERSIONS ? fs.readFileSync(VERSIONS,'utf8') : execSync('git show origin/gh-pages:versions.json',{cwd:root}).toString()); } catch {}
 // versions.json paths are root-relative (/play/, /v0.1.0/); older entries still carry the old project prefix (/aftermath/v0.1.0/).
 // Drop that prefix, then resolve against BASE so any --base works.
-const vpath = p => BASE + String(p).replace(/^\/aftermath(?=\/)/, '').replace(/^\//, '');
+const vpath = p => (DEV ? '/' : BASE) + String(p).replace(/^\/aftermath(?=\/)/, '').replace(/^\//, '');
 const log = execSync(`git log --format=%H%x09%ad%x09%s --date=short ${arg('--ref','HEAD')}`,{cwd:root}).toString().trim().split('\n').map(l=>{const [h,d,s]=l.split('\t');return {h,d,s};});
 const tags = {}; execSync('git tag --format="%(refname:short) %(objectname)"',{cwd:root}).toString().trim().split('\n').filter(Boolean).forEach(l=>{const [t,h]=l.split(' ');tags[h]=t;});
 const human = (d, L = 'en') => { const [y,m,dd] = String(d).slice(0,10).split('-'); return fill(STR[L].dateFmt, {d: +dd, m: STR[L].months[m-1], y}); };
@@ -145,7 +148,7 @@ function buildLanguage(L) {
 <p>${S.demoRuns}</p>
 <ul class="versions"><li><a href="${playUrl(L)}"${latest ? ` title="main @ ${esc(latest.sha.slice(0,7))}"` : ''}>${S.latest}<span class="label">${S.prototype}</span><small>${latest ? fill(S.updated, {d: human(latest.builtAt, L)}) : ''}</small></a></li>
 ${versions.versions.map(v=>`<li><a href="${vpath(v.path)}" title="${esc(v.ref)} @ ${esc((v.sha||'').slice(0,7))}">${esc(v.version)}<small>${fill(S.earlier, {d: human(v.builtAt, L)})}</small></a></li>`).join('')}
-<li><a href="${BASE}versions.html">${S.allVersions}${enTag}</a></li></ul></section>
+<li><a href="${DEV ? '/' : BASE}versions.html">${S.allVersions}${enTag}</a></li></ul></section>
 <section id="themes"><h2>${S.themesH}</h2><p>${S.themesIntro}</p><ul class="cards">
 ${themes.map(t=>`<li class="card">${art(L, 'theme-'+t.id,{decorative:true})}<h3><a href="${lb}themes/${t.id}/">${inline(t.card)}</a></h3><p>${inline(glossLede(t.lede, t.id))}</p></li>`).join('\n')}</ul></section>
 <section id="not"><h2>${S.notH}</h2><ul><li>${S.not1}</li><li>${S.not2}</li>
@@ -213,9 +216,9 @@ for (const d of ['fonts','art']) fs.cpSync(path.join(root,'site',d), path.join(o
     entries.push(`<url><loc>${xesc(abs(prefix(l) + g))}</loc>${alts}</url>`);
   }
   entries.push(`<url><loc>${xesc(abs('progress/'))}</loc></url>`);
-  write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${entries.join('\n')}\n</urlset>\n`);
+  if (!DEV) write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${entries.join('\n')}\n</urlset>\n`);
   // robots.txt only counts at the host root. The site is served from the root of https://aftermath.arbolis.tv, so this file is at /robots.txt and crawlers read it.
-  write('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${SITE}${BASE}sitemap.xml\n`);
+  write('robots.txt', `User-agent: *\nAllow: /\nDisallow: /dev/\n\nSitemap: ${SITE}${BASE}sitemap.xml\n`);
   // Custom 404 (GitHub Pages serves /404.html from the root of the published site for any missing path).
   const nf = {en: {t: 'Page not found · Aftermath', h: 'This page does not exist.', p: 'The link may be old or mistyped.', home: 'Go to the Aftermath home page'},
               de: {t: 'Seite nicht gefunden · Aftermath', h: 'Diese Seite gibt es nicht.', p: 'Der Link ist vielleicht alt oder falsch geschrieben.', home: 'Zur Startseite von Aftermath'},
@@ -227,7 +230,8 @@ for (const d of ['fonts','art']) fs.cpSync(path.join(root,'site',d), path.join(o
 
 // --- link check: every internal href/src must exist in dist, or under a path the deploy provides (demo, versions).
 // It walks every page, so the German and Slovak ones are covered too.
-const external = [PLAY, BASE+'versions.html', BASE+'versions.json', ...versions.versions.map(v => vpath(v.path))];
+const external = [PLAY, ...['versions.html', 'versions.json'].map(f => (DEV ? '/' : BASE) + f), ...versions.versions.map(v => vpath(v.path))];
+const rootVersions = DEV ? ['/versions.html', '/versions.json', ...versions.versions.map(v => vpath(v.path))] : [];
 const bad = [];
 const walk = d => fs.readdirSync(d,{withFileTypes:true}).flatMap(e => e.isDirectory() ? walk(path.join(d,e.name)) : [path.join(d,e.name)]);
 for (const f of walk(out).filter(f => /\.(html|css)$/.test(f))) {
@@ -236,6 +240,7 @@ for (const f of walk(out).filter(f => /\.(html|css)$/.test(f))) {
     if (/^(https?:|data:|mailto:)/.test(u)) continue;
     const abs = u.startsWith('/') ? u : path.posix.join('/' + path.relative(out, path.dirname(f)).split(path.sep).join('/'), u).replace(/^\/+/, '/');
     const absB = u.startsWith('/') ? abs : BASE + abs.slice(1);
+    if (rootVersions.some(e => absB === e || (e.endsWith('/') && absB.startsWith(e)))) continue; // dev copy → released versions at the root
     if (!absB.startsWith(BASE)) { bad.push(`${path.relative(out,f)}: ${u} (outside base)`); continue; }
     if (external.some(e => absB === e || absB.startsWith(e) && e.endsWith('/'))) continue;
     let rel = absB.slice(BASE.length); if (rel === '' || rel.endsWith('/')) rel += 'index.html';

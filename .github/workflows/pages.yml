@@ -3,9 +3,11 @@ name: GitHub Pages (versioned)
 # Deploys to the gh-pages branch (Settings → Pages → "Deploy from a branch" → gh-pages / root):
 #   push to main          → /play/                 (latest demo) + landing site (site/) at /
 #                                                  Custom domain aftermath.arbolis.tv (CNAME file at the gh-pages root), so the site is served from the root.
-#                                                  (v*/ subfolders and play/ are preserved by each other)
+#                                                  (v*/ subfolders, play/ and dev/ are preserved)
+#   push to dev           → /dev/                  landing site at /dev/ + demo at /dev/play/ (built from the dev branch).
+#                                                  Only /dev/ is replaced; robots noindex,nofollow and a "dev build <sha>" badge on every page.
 #   push of a tag v*      → /<tag>/                e.g. /v0.1.0/
-#   workflow_dispatch     → rebuild any ref. A ref "v*" goes to /<ref>/, "main" goes to play/ plus the landing at the root.
+#   workflow_dispatch     → rebuild any ref. A ref "v*" goes to /<ref>/, "main" goes to play/ plus the landing at the root, "dev" goes to /dev/.
 # Tags created before this workflow existed (e.g. v0.1.0) are built by running it manually:
 #   Actions → "GitHub Pages (versioned)" → Run workflow → ref = v0.1.0
 # The workflow file always comes from the default branch. Only the checked-out app source comes from `ref`.
@@ -15,21 +17,25 @@ name: GitHub Pages (versioned)
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       ref:
-        description: "Git ref to build (tag like v0.1.0, or main)"
+        description: "Git ref to build (tag like v0.1.0, main or dev)"
         required: true
         default: main
 
 permissions:
   contents: write
 
+# One deploy at a time for the whole site: main, dev and tags share the gh-pages branch.
+# queue: max keeps every waiting run (the default keeps one and cancels the others, so a dev push
+# waiting behind a main deploy could be dropped by the next main push).
 concurrency:
   group: pages-deploy
   cancel-in-progress: false
+  queue: max
 
 env:
   REPO_BASE: / # root: the site lives on the custom domain https://aftermath.arbolis.tv (was /aftermath/ on ranmacar.github.io)
@@ -50,14 +56,16 @@ jobs:
           if [ "$EVENT" = "workflow_dispatch" ]; then ref="$INPUT_REF"; else ref="$GH_REF_NAME"; fi
           case "$ref" in
             main) target="play" ;;
+            dev) target="dev" ;;
             v[0-9]*)
               if ! printf '%s' "$ref" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$'; then
                 echo "::error::tag $ref is not a semver tag"; exit 1
               fi
               target="$ref" ;;
-            *) echo "::error::ref '$ref' is neither main nor a v* tag"; exit 1 ;;
+            *) echo "::error::ref '$ref' is neither main, dev nor a v* tag"; exit 1 ;;
           esac
           base="${REPO_BASE}${target:+$target/}"
+          if [ "$target" = "dev" ]; then base="${REPO_BASE}dev/play/"; fi
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "target=$target" >> "$GITHUB_OUTPUT"
           echo "base=$base" >> "$GITHUB_OUTPUT"
@@ -83,7 +91,7 @@ jobs:
         run: |
           npm ci
           npm run build -w @aftermath/web -- --base "$PAGES_BASE"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "srcsha=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "pkgver=$(node -p 'require("./package.json").version')" >> "$GITHUB_ENV"
 
       - name: Check out gh-pages (or start it)
@@ -106,11 +114,13 @@ jobs:
         env:
           TARGET: ${{ steps.t.outputs.target }}
         run: |
-          mkdir -p "site/$TARGET"
-          rsync -a --checksum --delete src/apps/web/dist/ "site/$TARGET/"
+          if [ "$TARGET" = "dev" ]; then dest="site/dev/play"; else dest="site/$TARGET"; fi
+          mkdir -p "$dest"
+          rsync -a --checksum --delete src/apps/web/dist/ "$dest/"
           touch site/.nojekyll
 
-      - name: Update versions.json and versions.html
+      - name: Update versions.json and versions.html (not for dev)
+        if: steps.t.outputs.target != 'dev'
         env:
           TARGET: ${{ steps.t.outputs.target }}
           REF: ${{ steps.t.outputs.ref }}
@@ -120,7 +130,7 @@ jobs:
           const fs = require('fs');
           const f = 'site/versions.json';
           const data = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : { latest: null, versions: [] };
-          const entry = { version: process.env.TARGET || 'latest', ref: process.env.REF, sha: process.env.sha,
+          const entry = { version: process.env.TARGET || 'latest', ref: process.env.REF, sha: process.env.srcsha,
             packageVersion: process.env.pkgver, path: process.env.BASE, builtAt: new Date().toISOString() };
           if (process.env.TARGET === 'play') { entry.version = 'latest'; data.latest = entry; }
           else data.versions = [entry, ...data.versions.filter((v) => v.version !== entry.version)];
@@ -149,9 +159,21 @@ jobs:
           node src/site/build.mjs --base "$REPO_BASE" --play "${REPO_BASE}play/" --versions site/versions.json --site "$SITE_URL"
           # replace root files except the demo, version folders and index files
           rsync -a --checksum --delete \
-            --exclude '/play/' --exclude '/v[0-9]*/' --exclude '/versions.json' --exclude '/versions.html' \
+            --exclude '/play/' --exclude '/v[0-9]*/' --exclude '/dev/' --exclude '/versions.json' --exclude '/versions.html' \
             --exclude '/.nojekyll' --exclude '/.git' --exclude '/CNAME' \
             src/site/dist/ site/
+
+      - name: Build landing site into /dev/ (dev only)
+        if: steps.t.outputs.target == 'dev'
+        run: |
+          node src/site/build.mjs --dev --base "${REPO_BASE}dev/" --play "${REPO_BASE}dev/play/" --versions site/versions.json --site "$SITE_URL"
+          mkdir -p site/dev
+          # only /dev/ is replaced; its demo (/dev/play/) was written by the step above
+          rsync -a --checksum --delete --exclude '/play/' src/site/dist/ site/dev/
+
+      - name: "Dev marks: noindex, nofollow + dev build badge (dev only)"
+        if: steps.t.outputs.target == 'dev'
+        run: node src/.github/scripts/dev-marks.mjs site/dev "$srcsha" "https://github.com/${GITHUB_REPOSITORY}"
 
       - name: Custom domain (CNAME)
         run: printf '%s\n' "$CUSTOM_DOMAIN" > site/CNAME
@@ -166,6 +188,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then echo "nothing to deploy"; exit 0; fi
-          git commit -q -m "Deploy ${REF} (${sha::7}) to /${TARGET}"
+          git commit -q -m "Deploy ${REF} (${srcsha::7}) to /${TARGET}"
           git push -q origin gh-pages
           echo "::notice::Deployed ${REF} → https://${GITHUB_REPOSITORY_OWNER}.github.io${REPO_BASE}${TARGET:+$TARGET/}"
