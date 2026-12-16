@@ -143,6 +143,8 @@ section,[id]{scroll-margin-top:64px}
 .versions li{padding:var(--s-1) 0}
 .more{min-height:48px;display:inline-flex;align-items:center}
 .card{position:relative}.card h3 a::after{content:"";position:absolute;inset:0}.card:hover{border-color:var(--accent)}
+/* Links inside a card's text (e.g. to #tower-runs) sit above the card-wide click overlay so they stay reachable. */
+.card p a{position:relative;z-index:1}
 .theme-art .art img{max-height:60vh;object-fit:cover}
 .theme{max-width:var(--measure)}.theme h1{font-size:var(--fs-3);margin-top:var(--s-6)}
 .others{margin-top:var(--s-6)}.others ul{list-style:none;padding:0}.others li{border-bottom:1px solid var(--line)}
