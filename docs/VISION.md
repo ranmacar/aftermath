@@ -34,6 +34,17 @@ Who it's for: people who want a slow game about tending a place, and people who 
 - **Honest about what's fiction.** Label concepts as concepts and prototypes as untested.
 - **Open by default.** Code MIT, hardware designs CERN-OHL-S-2.0, story/art/docs CC BY-SA 4.0. See the README.
 
+## How the tower runs
+
+The design sets midrise towers in market gardens, with systems that are shared rather than run flat by flat.
+
+- **Energy:** solar panels on the roof and façade.
+- **Heat and cold:** one shared heat pump, planned to run mainly on solar heat and to be topped up with surplus solar power. It keeps a common cold store and cold room, and its waste heat warms the water and a sauna.
+- **Water:** the soil is built up to hold more rain, so most of it stays where it falls. What's left is gathered toward the tower and stored in its reservoir.
+- **Nutrients:** urine and composted humanure go back to the crop rings. The design target is about 20 people per hectare.
+
+This is a design concept. It isn't built or measured yet.
+
 ## Themes
 
 Short pages in [themes/](themes/): stewardship, sanctuary not conquest, tree-like habitats, resilience and seed pods, the long game, open design.
