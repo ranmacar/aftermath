@@ -432,4 +432,18 @@ export const sk: Strings = {
   "farm.h.food": "<strong>Potraviny a energia dopravy:</strong> predvolené úrody vychádzajú z katalógu Agrokruh v repozitári (crops.ts / USDA FoodData Central: zemiaky 3,6 kg/m², zmiešaná zelenina 4,5 kg/m², strukoviny 1,5 kg/m², jedlý les 1,2 kg/m²), mierne upravené podľa dĺžky vegetačného obdobia. Porovnané s odporúčaním WHO 400 g/deň ovocia a zeleniny a 2 200 kcal/deň. Ušetrená energia na dopravu a chladenie počíta opatrne s 0,5 kWh/kg (rádovo podľa Poore & Nemecek 2018).",
   "farm.h.limits": "<strong>Obmedzenia:</strong> žiadne suché roky (sucho si žiada väčšiu cisternu), žiadna dodatočná elektrina ventilátorov na tlakovú stratu v zemných registroch (zvyčajne ~5–15 % ušetreného tepla pri 1,5–2 m/s), žiadny prenos pôdnej vlhkosti medzi mesiacmi a zeleninové záhony nedodávajú obilie ani olej — kalorická sebestačnosť preto ostáva čiastočná aj pri prebytku zeleniny.",
 
+  "energy.col.energy": "Energia",
+  "energy.col.farm": "Potraviny a ekológia",
+  "energy.3d.floors": "podlaží",
+  "energy.3d.circles": "kruhov",
+  "energy.3d.unsealed": "nespevnené",
+  "farm.f.layout": "Usporiadanie farmy",
+  "farm.layout.circle": "~1 ha kruh (R = 60 m)",
+  "farm.layout.hex": "H3 res-10 hex (~1,5 ha)",
+  "farm.f.bedDiam": "Priemer kruhových záhonov",
+  "farm.f.bedGap": "Medzera na chodník medzi kruhmi (m)",
+  "farm.f.forestShare": "Medzipriestor ako jedlý les",
+  "farm.fd.site": "Plocha pozemku (nespevnený podiel)",
+  "farm.fd.meadow": "Lúka, tráva a chodníky (dážď)",
+
 };

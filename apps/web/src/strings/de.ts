@@ -432,4 +432,18 @@ export const de: Strings = {
   "farm.h.food": "<strong>Ernte und Transportenergie:</strong> die Standarderträge stützen sich auf den Agrokruh-Katalog im Repo (crops.ts / USDA FoodData Central: Kartoffeln 3,6 kg/m², Mischgemüse 4,5 kg/m², Hülsenfrüchte 1,5 kg/m², Waldgarten 1,2 kg/m²), leicht skaliert nach Länge der Vegetationsperiode. Verglichen mit der WHO-Empfehlung von 400 g/Tag Obst & Gemüse und 2.200 kcal/Tag. Die vermiedene Transport- und Kühlenergie rechnet vorsichtig mit 0,5 kWh/kg (Größenordnung nach Poore & Nemecek 2018).",
   "farm.h.limits": "<strong>Grenzen:</strong> keine Trockenjahre (Dürre braucht größere Zisternen), kein zusätzlicher Ventilatorstrom für Druckverlust im Erdregister (typisch ~5–15 % der gesparten Wärme bei 1,5–2 m/s), kein Bodenfeuchte-Übertrag zwischen Monaten, und Gemüsebeete liefern weder Getreide noch Speiseöl — die Kalorien-Autarkie bleibt daher teilweise, auch bei Gemüse-Überschuss.",
 
+  "energy.col.energy": "Energie",
+  "energy.col.farm": "Ernte & Ökologie",
+  "energy.3d.floors": "Geschosse",
+  "energy.3d.circles": "Kreise",
+  "energy.3d.unsealed": "unversiegelt",
+  "farm.f.layout": "Farm-Grundriss",
+  "farm.layout.circle": "~1 ha Kreis (R = 60 m)",
+  "farm.layout.hex": "H3-Res10-Hex (~1,5 ha)",
+  "farm.f.bedDiam": "Beetkreis-Durchmesser",
+  "farm.f.bedGap": "Wegabstand zwischen Kreisen (m)",
+  "farm.f.forestShare": "Zwischenraum als Waldgarten",
+  "farm.fd.site": "Fläche (Anteil unversiegelt)",
+  "farm.fd.meadow": "Wiese, Gras & Wege (Regen)",
+
 };

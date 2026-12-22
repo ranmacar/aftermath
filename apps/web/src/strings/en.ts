@@ -447,6 +447,20 @@ export const en = {
   "farm.h.tubes": "<strong>Earth tubes:</strong> ground temperature at depth follows Kusuda–Achenbach (1965) with exponential damping and phase lag. Pipe heat transfer uses the NTU effectiveness method with Dittus–Boelter air convection and radial soil conduction (loamy soil k ≈ 1.2 W/mK). Default 18 tubes × 30 m reflects the mean distance from the 18 crop-circle centres to the tower wall (30.4 m). A bypass damper routes air through the tubes only when it helps. Because the tower already has 80 % heat recovery and a heat pump, the net electricity saved is smaller than the raw thermal pre-heat — though the tubes also prevent winter HRV frosting.",
   "farm.h.food": "<strong>Food and transport energy:</strong> default yields are grounded in the repo’s Agrokruh crop catalog (crops.ts / USDA FoodData Central: potatoes 3.6 kg/m², mixed veg 4.5 kg/m², legumes 1.5 kg/m², food forest 1.2 kg/m²), scaled gently by growing-season length. Compared against WHO 400 g/day of vegetables & fruit and 2,200 kcal/day. Transport & cold-chain energy avoided uses a modest 0.5 kWh/kg (order of magnitude from Poore & Nemecek 2018).",
   "farm.h.limits": "<strong>Limits:</strong> no dry-spell weather variability (drought years need a bigger cistern), no fan pressure-drop electricity for earth tubes (typically ~5–15 % of saved heat if sized at 1.5–2 m/s), no soil moisture carry-over between months, and market-garden beds don’t grow staple grains or cooking oils — so calorie self-sufficiency stays partial even when vegetables are in surplus.",
+
+  "energy.col.energy": "Energy",
+  "energy.col.farm": "Food & ecology",
+  "energy.3d.floors": "floors",
+  "energy.3d.circles": "circles",
+  "energy.3d.unsealed": "unsealed",
+  "farm.f.layout": "Farm layout",
+  "farm.layout.circle": "~1 ha circle (R = 60 m)",
+  "farm.layout.hex": "H3 res-10 hex (~1.5 ha)",
+  "farm.f.bedDiam": "Crop-circle diameter",
+  "farm.f.bedGap": "Path gap between circles (m)",
+  "farm.f.forestShare": "Interspace as food forest",
+  "farm.fd.site": "Site area (unsealed share)",
+  "farm.fd.meadow": "Meadow, grass & paths (rain-fed)",
 } as const;
 
 export type Key = keyof typeof en;

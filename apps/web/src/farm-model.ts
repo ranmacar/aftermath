@@ -1,27 +1,31 @@
 /**
- * Integrated farm benefits for one Aftermath tower: water cycle, earth tubes, food & embodied energy.
+ * Integrated farm benefits for one Aftermath tower: layout variants, water cycle, earth tubes, food & embodied energy.
  * Pure maths, no DOM, no Babylon (node tests it).
  *
- * Geometry comes from stages.ts (Agrokruh 18 beds of Ø22 m on a 24 m hex lattice inside a 60 m farm circle).
+ * Geometry comes from stages.ts (Agrokruh 22 m beds on a 24 m hex lattice inside a 60 m circle) and h3-js res10 hexes.
  * Crop yields reference packages/sim/src/crops.ts (Sophia's Agrokruh catalog).
- * Earth tubes, cistern sizing, runoff shares and greywater rates are labelled engineering assumptions.
+ * Earth tubes, cistern sizing, runoff shares, greywater rates, and meadow/forest split are labelled assumptions.
  */
 import {
   DESIGN, MONTH_DAYS, climateOf, earthTubeProps, envelope, outdoor, simulate, soilTemp,
   type Config, type Result,
 } from "./energy-model.ts";
 
-/** From stages.ts (agrokruhBeds / AGRO_*) and docs/themes/tree-habitats-agroforestry.md. Tested against stages.ts. */
+/** From stages.ts (agrokruhBeds / AGRO_*), h3-js res10 averages, and docs/themes/tree-habitats-agroforestry.md. */
 export const FARM_DESIGN = {
-  /** AGRO_FARM_R: 60 m radius farm circle (~1.13 ha; full H3 r10 hex ≈ 1.5 ha). */
+  /** AGRO_FARM_R: 60 m radius farm circle (~1.13 ha). */
   farmRadius: 60,
-  /** agrokruhBeds: 6 inner ring + 12 outer ring. */
+  /** h3-js getHexagonAreaAvg(10, UNITS.m2) ≈ 15,047.5 m². */
+  hexArea: 15047.5,
+  /** h3-js getHexagonEdgeLengthAvg(10, UNITS.m) ≈ 75.864 m (apothem ≈ 65.70 m). */
+  hexEdge: 75.864,
+  /** agrokruhBeds default: 18 beds (6 inner + 12 outer) at Ø22 m, 24 m spacing. */
   bedCount: 18,
   /** AGRO_BED_R: 11 m radius (Ø22 m discs). */
   bedRadius: 11,
-  /** AGRO_CROP_INSET: 0.8 m diameter inset → 21.2 m cropped diameter. */
+  /** AGRO_CROP_INSET: 0.8 m diameter inset → 21.2 m cropped diameter at Ø22 m. */
   cropInset: 0.8,
-  /** AGRO_PIVOT_SPACING: 24 m hex lattice spacing. */
+  /** AGRO_PIVOT_SPACING: 24 m hex lattice spacing (= 22 m diameter + 2 m path gap). */
   pivotSpacing: 24,
   /** Docs: aiming to stay under 5 % sealed land (tower + paths + ponds). */
   sealedShare: 0.05,
@@ -29,7 +33,21 @@ export const FARM_DESIGN = {
   berlinMainsLpd: 120,
 } as const;
 
+export type FarmLayout = "circle" | "hex";
+
+export type PlacedCircle = { x: number; z: number; r: number; dist: number };
+
 export type FarmConfig = {
+  /** Layout variant: ~1 ha circle (R = 60 m) or H3 resolution-10 hex (~1.5 ha). */
+  layout: FarmLayout;
+  /** Crop-circle outer diameter (m); lattice spacing = bedDiameter + bedGap. */
+  bedDiameter: number;
+  /** Path gap between adjacent crop circles (m); 2 m keeps the 24 m spacing at Ø22 m. */
+  bedGap: number;
+  /** Share of interspace between circles planted as food forest (0–1); rest is meadow/grass/paths. */
+  forestShare: number;
+  /** Scale earth-tube count and mean run length automatically with placed crop circles. */
+  tubesFollowBeds: boolean;
   /** Roof rain runoff coefficient (horizontal projection of the 20 m solar disc). */
   roofRunoff: number;
   /** Fraction of rain falling outside the tower roof gathered into the tower reservoir. */
@@ -64,6 +82,11 @@ export type FarmConfig = {
 };
 
 export const FARM_DEFAULTS: FarmConfig = {
+  layout: "circle",
+  bedDiameter: FARM_DESIGN.bedRadius * 2,
+  bedGap: FARM_DESIGN.pivotSpacing - FARM_DESIGN.bedRadius * 2,
+  forestShare: 0.75,
+  tubesFollowBeds: true,
   roofRunoff: 0.85,
   fieldCapture: 0.15,
   effRainShare: 0.8,
@@ -84,30 +107,87 @@ export const FARM_DEFAULTS: FarmConfig = {
   foodTransportKwh: 0.5,
 };
 
+/**
+ * Place crop circles on the Agrokruh hex lattice (pointy-top axial, matching stages.ts agrokruhBeds/h3AgroYaw),
+ * clear of the 20 m tower disc and completely inside the chosen site boundary.
+ */
+export function placeFarmCircles(layout: FarmLayout, bedDiameter: number, bedGap = 2): PlacedCircle[] {
+  const r = Math.max(2, bedDiameter / 2);
+  const a = bedDiameter + Math.max(0, bedGap);
+  const towerClear = DESIGN.outerDiameter / 2 + r;
+  const apothem = (FARM_DESIGN.hexEdge * Math.sqrt(3)) / 2;
+  const maxBound = layout === "circle" ? FARM_DESIGN.farmRadius : FARM_DESIGN.hexEdge;
+  const maxRing = Math.ceil(maxBound / a) + 2;
+  // Hex vertices at 0, 60, 120° (matching h3AgroYaw: beds toward vertices) → edge normals at 30, 90, 150°.
+  const normals = [Math.PI / 6, Math.PI / 2, (5 * Math.PI) / 6];
+  const out: PlacedCircle[] = [];
+  for (let q = -maxRing; q <= maxRing; q++) {
+    for (let s = -maxRing; s <= maxRing; s++) {
+      if (q === 0 && s === 0) continue;
+      const x = a * (q + s / 2);
+      const z = a * (Math.sqrt(3) / 2) * s;
+      const dist = Math.hypot(x, z);
+      if (dist < towerClear) continue;
+      if (layout === "circle") {
+        if (dist + r > FARM_DESIGN.farmRadius) continue;
+      } else {
+        let inside = true;
+        for (const ang of normals) {
+          if (Math.abs(x * Math.cos(ang) + z * Math.sin(ang)) + r > apothem) { inside = false; break; }
+        }
+        if (!inside) continue;
+      }
+      out.push({ x, z, r, dist });
+    }
+  }
+  return out;
+}
+
 export type FarmGeometry = {
-  farmArea: number;
+  layout: FarmLayout;
+  siteArea: number;
   roofPlanArea: number;
+  circles: PlacedCircle[];
+  bedCount: number;
   bedGrossArea: number;
   bedCropArea: number;
-  forestArea: number;
   sealedArea: number;
+  interspaceArea: number;
+  forestArea: number;
+  meadowArea: number;
   meanPivotRun: number;
 };
 
-/** Areas (m²) and mean distance from the 18 crop-circle centres to the tower outer wall (m). */
-export function farmGeometry(): FarmGeometry {
-  const farmArea = Math.PI * FARM_DESIGN.farmRadius ** 2;
+/** Areas (m²), placed circles, and mean distance from circle centres to the tower outer wall (m). */
+export function farmGeometry(fc: FarmConfig = FARM_DEFAULTS): FarmGeometry {
+  const siteArea = fc.layout === "circle" ? Math.PI * FARM_DESIGN.farmRadius ** 2 : FARM_DESIGN.hexArea;
   const roofPlanArea = Math.PI * (DESIGN.outerDiameter / 2) ** 2;
-  const bedGrossArea = FARM_DESIGN.bedCount * Math.PI * FARM_DESIGN.bedRadius ** 2;
-  const cropR = FARM_DESIGN.bedRadius - FARM_DESIGN.cropInset / 2;
-  const bedCropArea = FARM_DESIGN.bedCount * Math.PI * cropR ** 2;
-  const sealedArea = farmArea * FARM_DESIGN.sealedShare;
-  const forestArea = Math.max(0, farmArea - bedGrossArea - sealedArea);
-  // 6 inner pivots at spacing a; 6 outer at 2a; 6 outer at a√3. Subtract tower drum radius (7.5 m).
-  const a = FARM_DESIGN.pivotSpacing;
+  const circles = placeFarmCircles(fc.layout, fc.bedDiameter, fc.bedGap);
+  const bedCount = circles.length;
+  const r = Math.max(2, fc.bedDiameter / 2);
+  const bedGrossArea = bedCount * Math.PI * r ** 2;
+  const cropR = Math.max(0.5, r - FARM_DESIGN.cropInset / 2);
+  const bedCropArea = bedCount * Math.PI * cropR ** 2;
+  const sealedArea = Math.max(roofPlanArea, siteArea * FARM_DESIGN.sealedShare);
+  const interspaceArea = Math.max(0, siteArea - bedGrossArea - sealedArea);
+  const fs = Math.max(0, Math.min(1, fc.forestShare));
+  const forestArea = interspaceArea * fs;
+  const meadowArea = interspaceArea * (1 - fs);
   const rWall = DESIGN.wallDiameter / 2;
-  const meanPivotRun = (6 * (a - rWall) + 6 * (a * Math.sqrt(3) - rWall) + 6 * (2 * a - rWall)) / 18;
-  return { farmArea, roofPlanArea, bedGrossArea, bedCropArea, forestArea, sealedArea, meanPivotRun };
+  const meanPivotRun = bedCount > 0
+    ? circles.reduce((s, p) => s + Math.max(5, p.dist - rWall), 0) / bedCount
+    : 30;
+  return {
+    layout: fc.layout, siteArea, roofPlanArea, circles, bedCount,
+    bedGrossArea, bedCropArea, sealedArea, interspaceArea, forestArea, meadowArea, meanPivotRun,
+  };
+}
+
+/** Return Config with earth-tube count and run length matched to the layout's circles when enabled. */
+export function syncTubesWithLayout(c: Config, fc: FarmConfig): Config {
+  if (!fc.tubesFollowBeds) return c;
+  const g = farmGeometry(fc);
+  return { ...c, tubeCount: Math.max(1, g.bedCount), tubeLength: Math.round(g.meanPivotRun) };
 }
 
 export type FarmMonth = {
@@ -148,6 +228,8 @@ export type FarmResult = {
   tubes: {
     enabled: boolean;
     toTower: boolean;
+    count: number;
+    lengthM: number;
     eps: number;
     velocity: number;
     flowM3h: number;
@@ -185,8 +267,9 @@ export function extraterrestrialRa(latDeg: number, dayOfYear: number): number {
   return ((24 * 60) / Math.PI) * 0.082 * dr * (ws * Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.sin(ws));
 }
 
-export function simulateFarm(c: Config, fc: FarmConfig, towerWith?: Result): FarmResult {
-  const geo = farmGeometry();
+export function simulateFarm(cIn: Config, fc: FarmConfig, towerWith?: Result): FarmResult {
+  const geo = farmGeometry(fc);
+  const c = syncTubesWithLayout(cIn, fc);
   const env = envelope(c);
   const cl = climateOf(c);
   const et = earthTubeProps(c, env.volume);
@@ -202,16 +285,16 @@ export function simulateFarm(c: Config, fc: FarmConfig, towerWith?: Result): Far
     const rainMm = cl.rain[m]!;
     const T = cl.t[m]!;
     const Ra = extraterrestrialRa(cl.lat, MID_DAYS[m]!);
-    // FAO-56 Hargreaves-Samani reference evapotranspiration (mm/month).
     const et0Mm = Math.max(0, 0.0023 * (T + 17.8) * Math.sqrt(Math.max(1, cl.swing)) * 0.408 * Ra) * days;
     const kcBed = T < 0 ? 0 : T < 5 ? 0.25 : fc.kcBeds;
     const effRain = rainMm * fc.effRainShare;
     const irrBedMm = Math.max(0, et0Mm * kcBed - effRain);
+    // Food forest gets supplemental irrigation; meadow/grass/paths are rain-fed (0 irrigation).
     const irrForestMm = T < 5 ? 0 : Math.max(0, et0Mm * fc.kcForest - effRain) * fc.forestIrrShare;
     const irrM3 = (irrBedMm * geo.bedCropArea + irrForestMm * geo.forestArea) / 1000 / Math.max(0.3, fc.dripEff);
     const nonPotableM3 = (c.residents * fc.nonPotableLpd * days) / 1000;
     const rainRoofM3 = (rainMm * geo.roofPlanArea * fc.roofRunoff) / 1000;
-    const rainSiteM3 = (rainMm * (geo.farmArea - geo.roofPlanArea) * fc.fieldCapture) / 1000;
+    const rainSiteM3 = (rainMm * (geo.siteArea - geo.roofPlanArea) * fc.fieldCapture) / 1000;
     const greyM3 = (c.residents * fc.greywaterLpd * fc.greyRecovery * days) / 1000;
 
     let tubeHeatKWh = 0, tubeCoolKWh = 0;
@@ -222,7 +305,6 @@ export function simulateFarm(c: Config, fc: FarmConfig, towerWith?: Result): Far
         if (!c.earthTubes) continue;
         const To = outdoor(cl, hour);
         const dt = et.eps * (tSoil - To);
-        // Smart bypass: pre-heat when outdoor air is below heating setpoint; pre-cool when warm (> tCool - 4 °C).
         if (To < c.tHeat && dt > 0) {
           tubeHeatKWh += 1.2 * et.flowM3s * dt;
           if (dt > peakLiftC) peakLiftC = dt;
@@ -246,7 +328,6 @@ export function simulateFarm(c: Config, fc: FarmConfig, towerWith?: Result): Far
   const supplyM3 = rainRoofM3 + rainSiteM3 + greyM3;
   const irrM3 = sum("irrM3"), nonPotableM3 = sum("nonPotableM3");
   const demandM3 = irrM3 + nonPotableM3;
-  // Cistern size to bridge dry months: largest drawdown of cumulative monthly net, capped by wet-season surplus.
   let cum = 0, peak = 0, draw = 0;
   for (let i = 0; i < 24; i++) {
     const r = months[i % 12]!;
@@ -262,7 +343,6 @@ export function simulateFarm(c: Config, fc: FarmConfig, towerWith?: Result): Far
   const irrCoveredM3 = Math.min(irrM3, Math.max(0, supplyM3 - domesticMainsSavedM3));
   const totalOffMainsM3 = domesticMainsSavedM3 + irrCoveredM3;
 
-  // Net tower electricity saved by earth tubes when coupled to the tower.
   let towerElecSavedKWh = 0;
   if (c.earthTubes && c.earthTubeToTower) {
     const withEt = towerWith ?? simulate(c);
@@ -270,7 +350,6 @@ export function simulateFarm(c: Config, fc: FarmConfig, towerWith?: Result): Far
     towerElecSavedKWh = Math.max(0, withoutEt.year.demand - withEt.year.demand);
   }
 
-  // Food & embodied energy: growing months (T >= 5 °C) relative to Berlin's 8 months, capped 0.5–1.3×.
   const growMonths = cl.t.filter((t) => t >= 5).length;
   const seasonFactor = Math.max(0.5, Math.min(1.3, growMonths / 8));
   const pctSum = Math.max(1, fc.bedStaplePct + fc.bedVegPct + fc.bedLegumePct);
@@ -279,10 +358,9 @@ export function simulateFarm(c: Config, fc: FarmConfig, towerWith?: Result): Far
   const legumeKg = geo.bedCropArea * (fc.bedLegumePct / pctSum) * fc.legumeYield * seasonFactor;
   const forestKg = geo.forestArea * fc.forestYield * seasonFactor;
   const totalKg = stapleKg + vegKg + legumeKg + forestKg;
-  // Energy densities (kcal/kg) from packages/sim/src/crops.ts (USDA FoodData Central): potato 770, veg ~350, legume ~750, fruit/nut forest ~650.
   const kcalYear = stapleKg * 770 + vegKg * 350 + legumeKg * 750 + forestKg * 650;
   const kcalNeed = Math.max(1, c.residents) * 2200 * 365;
-  const vegFruitNeedKg = Math.max(1, c.residents) * 0.4 * 365; // WHO 400 g/person/day
+  const vegFruitNeedKg = Math.max(1, c.residents) * 0.4 * 365;
 
   return {
     geo, months,
@@ -300,6 +378,8 @@ export function simulateFarm(c: Config, fc: FarmConfig, towerWith?: Result): Far
     tubes: {
       enabled: c.earthTubes,
       toTower: c.earthTubeToTower,
+      count: c.tubeCount,
+      lengthM: c.tubeLength,
       eps: et.eps,
       velocity: et.velocity,
       flowM3h: et.flowM3h,

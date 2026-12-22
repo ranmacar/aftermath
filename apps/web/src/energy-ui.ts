@@ -1,9 +1,11 @@
 /**
- * Energy tab: rough yearly energy balance of one tower + integrated farm benefits (water, earth tubes, food).
- * Models in energy-model.ts and farm-model.ts. Full-screen scrolling panel; all inputs in collapsible configuration menus.
+ * Tower & farm energy/ecology calculator (?mode=energy).
+ * Desktop: 3 columns — Energy (left), live 3D view (centre), Food & ecology (right).
+ * Phone: stacked — 3D view on top, then Energy, then Food & ecology.
  */
 import { CITIES, DEFAULTS, DESIGN, LEVELS, pickLevel, simulate, type Config, type Level, type Result } from "./energy-model";
-import { FARM_DEFAULTS, FARM_DESIGN, simulateFarm, type FarmConfig, type FarmResult } from "./farm-model";
+import { createEnergyScene, type EnergySceneHandle } from "./energy-scene";
+import { FARM_DEFAULTS, FARM_DESIGN, simulateFarm, syncTubesWithLayout, type FarmConfig, type FarmLayout, type FarmResult } from "./farm-model";
 import { getLang, t, type Key } from "./i18n";
 import { mountLangSwitch } from "./i18n-dom";
 
@@ -67,7 +69,7 @@ const TOWER_GROUPS: { title: Key; fields: Field<Config>[] }[] = [
 const TUBE_FIELDS: Field<Config>[] = [
   { k: "earthTubes", label: "farm.f.earthTubes", kind: "bool", tag: "assumption" },
   { k: "earthTubeToTower", label: "farm.f.toTower", kind: "bool", tag: "assumption" },
-  { k: "tubeCount", label: "farm.f.tubeCount", kind: "num", step: 1, min: 1, max: 36, tag: "assumption" },
+  { k: "tubeCount", label: "farm.f.tubeCount", kind: "num", step: 1, min: 1, max: 60, tag: "assumption" },
   { k: "tubeLength", label: "farm.f.tubeLength", kind: "num", step: 2, min: 5, max: 100, tag: "assumption" },
   { k: "tubeDiam", label: "farm.f.tubeDiam", kind: "num", step: 0.01, min: 0.08, max: 0.6, tag: "assumption" },
   { k: "tubeDepth", label: "farm.f.tubeDepth", kind: "num", step: 0.25, min: 0.5, max: 6, tag: "assumption" },
@@ -77,6 +79,7 @@ const TUBE_FIELDS: Field<Config>[] = [
 
 const FARM_GROUPS: { title: Key; fields: Field<FarmConfig>[] }[] = [
   { title: "farm.g.water", fields: [
+    { k: "bedGap", label: "farm.f.bedGap", kind: "num", step: 0.5, min: 0, max: 10, tag: "design" },
     { k: "roofRunoff", label: "farm.f.roofRunoff", kind: "num", step: 5, min: 30, max: 98, scale: 100, tag: "assumption" },
     { k: "fieldCapture", label: "farm.f.fieldCapture", kind: "num", step: 5, min: 0, max: 60, scale: 100, tag: "assumption" },
     { k: "effRainShare", label: "farm.f.effRainShare", kind: "num", step: 5, min: 30, max: 95, scale: 100, tag: "assumption" },
@@ -117,20 +120,22 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
   root.setAttribute("aria-hidden", "true");
   root.hidden = true;
   document.body.appendChild(root);
+
   const cfg: Config = { ...DEFAULTS };
   const fcfg: FarmConfig = { ...FARM_DEFAULTS };
-  let tab: "tower" | "farm" = "tower";
   let built = false;
   const inputs = new Map<keyof Config, HTMLInputElement>();
   const finputs = new Map<keyof FarmConfig, HTMLInputElement>();
-  let out: HTMLElement;
-  let towerMenu: HTMLDetailsElement;
-  let farmMenu: HTMLDetailsElement;
-  let tabTowerBtn: HTMLButtonElement;
-  let tabFarmBtn: HTMLButtonElement;
+  let colEnergy: HTMLElement;
+  let colFarm: HTMLElement;
+  let viewCaption: HTMLElement;
+  let diamValEl: HTMLElement;
+  let forestValEl: HTMLElement;
+  let sceneHandle: EnergySceneHandle | null = null;
 
   function build(): void {
     built = true;
+    const header = el("div", "energy-head");
     const top = el("div", "energy-top");
     top.appendChild(el("h1", "energy-title", t("energy.title")));
     const lang = el("div", "energy-lang");
@@ -140,38 +145,50 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     close.type = "button";
     close.addEventListener("click", () => opts.onClose());
     top.appendChild(close);
-    root.appendChild(top);
-    root.appendChild(el("p", "energy-note", t("energy.rough")));
+    header.appendChild(top);
+    header.appendChild(el("p", "energy-note", t("energy.rough")));
 
-    // Sub-tab bar: Tower | Farm
-    const subnav = el("div", "energy-tabs");
-    subnav.setAttribute("role", "tablist");
-    tabTowerBtn = el("button", "energy-tab is-on", t("energy.tab.tower"));
-    tabTowerBtn.type = "button";
-    tabTowerBtn.setAttribute("role", "tab");
-    tabFarmBtn = el("button", "energy-tab", t("energy.tab.farm"));
-    tabFarmBtn.type = "button";
-    tabFarmBtn.setAttribute("role", "tab");
-    const setTab = (next: "tower" | "farm") => {
-      tab = next;
-      tabTowerBtn.classList.toggle("is-on", tab === "tower");
-      tabFarmBtn.classList.toggle("is-on", tab === "farm");
-      towerMenu.hidden = tab !== "tower";
-      farmMenu.hidden = tab !== "farm";
-      renderAll();
-    };
-    tabTowerBtn.addEventListener("click", () => setTab("tower"));
-    tabFarmBtn.addEventListener("click", () => setTab("farm"));
-    subnav.append(tabTowerBtn, tabFarmBtn);
-    root.appendChild(subnav);
-
-    // Quick inputs shared by Tower and Farm: location, floors, residents.
+    // Quick controls bar (always reachable: location, layout, floors, residents, sliders).
     const quick = el("div", "energy-quick");
     const citySel = el("select");
     for (const c of CITIES) { const o = el("option", undefined, c.name); o.value = c.id; citySel.appendChild(o); }
     const custom = el("option", undefined, t("energy.custom")); custom.value = "custom"; citySel.appendChild(custom);
     citySel.value = cfg.city;
     quick.appendChild(labelled(t("energy.f.location"), citySel));
+
+    const layoutSel = el("select");
+    for (const [id, key] of [["circle", "farm.layout.circle"], ["hex", "farm.layout.hex"]] as const) {
+      const o = el("option", undefined, t(key)); o.value = id; layoutSel.appendChild(o);
+    }
+    layoutSel.value = fcfg.layout;
+    layoutSel.addEventListener("change", () => { fcfg.layout = layoutSel.value as FarmLayout; run(); });
+    quick.appendChild(labelled(t("farm.f.layout"), layoutSel, t("energy.tag.design")));
+
+    quick.appendChild(fieldEl(cfg, inputs, TOWER_GROUPS[0]!.fields[0]!));
+    quick.appendChild(fieldEl(cfg, inputs, TOWER_GROUPS[0]!.fields[1]!));
+
+    // Crop-circle diameter slider (10–40 m)
+    const diamWrap = el("div", "energy-slider-wrap");
+    const diamRange = el("input");
+    diamRange.type = "range"; diamRange.min = "10"; diamRange.max = "40"; diamRange.step = "1";
+    diamRange.value = String(fcfg.bedDiameter);
+    diamValEl = el("span", "energy-slider-val", fcfg.bedDiameter + NB + "m");
+    diamRange.addEventListener("input", () => { fcfg.bedDiameter = Number(diamRange.value); run(); });
+    diamWrap.append(diamRange, diamValEl);
+    quick.appendChild(labelled(t("farm.f.bedDiam"), diamWrap, t("energy.tag.design")));
+
+    // Food forest share slider (0–100 %)
+    const forestWrap = el("div", "energy-slider-wrap");
+    const forestRange = el("input");
+    forestRange.type = "range"; forestRange.min = "0"; forestRange.max = "100"; forestRange.step = "5";
+    forestRange.value = String(Math.round(fcfg.forestShare * 100));
+    forestValEl = el("span", "energy-slider-val", Math.round(fcfg.forestShare * 100) + NB + "%");
+    forestRange.addEventListener("input", () => { fcfg.forestShare = Number(forestRange.value) / 100; run(); });
+    forestWrap.append(forestRange, forestValEl);
+    quick.appendChild(labelled(t("farm.f.forestShare"), forestWrap, t("energy.tag.assumption")));
+
+    header.appendChild(quick);
+
     const customBox = el("div", "energy-custom");
     for (const [k, label, step] of [
       ["lat", "energy.f.lat", 0.5], ["hdd", "energy.f.hdd", 100], ["cdd", "energy.f.cdd", 50],
@@ -181,14 +198,13 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     }
     citySel.addEventListener("change", () => { cfg.city = citySel.value; customBox.hidden = cfg.city !== "custom"; run(); });
     customBox.hidden = true;
-    quick.appendChild(customBox);
-    quick.appendChild(fieldEl(cfg, inputs, TOWER_GROUPS[0]!.fields[0]!));
-    quick.appendChild(fieldEl(cfg, inputs, TOWER_GROUPS[0]!.fields[1]!));
-    root.appendChild(quick);
+    header.appendChild(customBox);
 
-    // Tower Configuration menu.
-    towerMenu = el("details", "energy-config");
-    towerMenu.appendChild(el("summary", undefined, t("energy.config")));
+    // Collapsible Configuration menu (Tower + Earth tubes + Water + Food assumptions).
+    const menu = el("details", "energy-config");
+    menu.appendChild(el("summary", undefined, t("energy.config")));
+    const menuGrid = el("div", "energy-config-grid");
+
     const lvl = el("select");
     for (const l of Object.keys(LEVELS) as Level[]) { const o = el("option", undefined, t(("energy.level." + l) as Key)); o.value = l; lvl.appendChild(o); }
     lvl.value = cfg.level;
@@ -198,52 +214,65 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
       for (const [k, inp] of inputs) syncInput(cfg, k, inp);
       run();
     });
-    towerMenu.appendChild(labelled(t("energy.f.level"), lvl, t("energy.tag.assumption")));
-    for (const g of TOWER_GROUPS) {
+    const lvlBox = el("fieldset", "energy-group");
+    lvlBox.appendChild(el("legend", undefined, t("energy.f.level")));
+    lvlBox.appendChild(labelled(t("energy.f.level"), lvl, t("energy.tag.assumption")));
+    for (const f of TOWER_GROUPS[0]!.fields) if (f.k !== "floors" && f.k !== "residents") lvlBox.appendChild(fieldEl(cfg, inputs, f));
+    menuGrid.appendChild(lvlBox);
+
+    for (const g of TOWER_GROUPS.slice(1)) {
       const box = el("fieldset", "energy-group");
       box.appendChild(el("legend", undefined, t(g.title)));
-      for (const f of g.fields) if (f.k !== "floors" && f.k !== "residents") box.appendChild(fieldEl(cfg, inputs, f));
-      towerMenu.appendChild(box);
+      for (const f of g.fields) box.appendChild(fieldEl(cfg, inputs, f));
+      menuGrid.appendChild(box);
     }
-    const resetTower = el("button", "energy-reset", t("energy.reset"));
-    resetTower.type = "button";
-    resetTower.addEventListener("click", () => {
-      Object.assign(cfg, DEFAULTS);
-      citySel.value = cfg.city; lvl.value = cfg.level; customBox.hidden = true;
-      for (const [k, inp] of inputs) syncInput(cfg, k, inp);
-      run();
-    });
-    towerMenu.appendChild(resetTower);
-    root.appendChild(towerMenu);
-
-    // Farm Configuration menu.
-    farmMenu = el("details", "energy-config");
-    farmMenu.hidden = true;
-    farmMenu.appendChild(el("summary", undefined, t("farm.config")));
     const tubeBox = el("fieldset", "energy-group");
     tubeBox.appendChild(el("legend", undefined, t("farm.g.tubes")));
-    for (const f of TUBE_FIELDS) tubeBox.appendChild(fieldEl(cfg, inputs, f));
-    farmMenu.appendChild(tubeBox);
+    for (const f of TUBE_FIELDS) {
+      const wrap = fieldEl(cfg, inputs, f, () => {
+        if (f.k === "tubeCount" || f.k === "tubeLength") fcfg.tubesFollowBeds = false;
+      });
+      tubeBox.appendChild(wrap);
+    }
+    menuGrid.appendChild(tubeBox);
+
     for (const g of FARM_GROUPS) {
       const box = el("fieldset", "energy-group");
       box.appendChild(el("legend", undefined, t(g.title)));
       for (const f of g.fields) box.appendChild(fieldEl(fcfg, finputs, f));
-      farmMenu.appendChild(box);
+      menuGrid.appendChild(box);
     }
-    const resetFarm = el("button", "energy-reset", t("energy.reset"));
-    resetFarm.type = "button";
-    resetFarm.addEventListener("click", () => {
+    menu.appendChild(menuGrid);
+
+    const reset = el("button", "energy-reset", t("energy.reset"));
+    reset.type = "button";
+    reset.addEventListener("click", () => {
+      Object.assign(cfg, DEFAULTS);
       Object.assign(fcfg, FARM_DEFAULTS);
-      for (const f of TUBE_FIELDS) (cfg as Record<string, unknown>)[f.k] = (DEFAULTS as Record<string, unknown>)[f.k];
+      citySel.value = cfg.city; lvl.value = cfg.level; layoutSel.value = fcfg.layout;
+      diamRange.value = String(fcfg.bedDiameter);
+      forestRange.value = String(Math.round(fcfg.forestShare * 100));
+      customBox.hidden = true;
       for (const [k, inp] of inputs) syncInput(cfg, k, inp);
       for (const [k, inp] of finputs) syncInput(fcfg, k, inp);
       run();
     });
-    farmMenu.appendChild(resetFarm);
-    root.appendChild(farmMenu);
+    menu.appendChild(reset);
+    header.appendChild(menu);
+    root.appendChild(header);
 
-    out = el("div", "energy-out");
-    root.appendChild(out);
+    // 3-column workspace: Energy (left) | 3D view (centre; top on phone) | Food & ecology (right).
+    const workspace = el("div", "energy-workspace");
+    colEnergy = el("div", "energy-col energy-col-energy");
+    const colView = el("div", "energy-col energy-col-view");
+    const canvas = el("canvas", "energy-3d-canvas");
+    viewCaption = el("p", "energy-3d-caption");
+    colView.append(canvas, viewCaption);
+    colFarm = el("div", "energy-col energy-col-farm");
+    workspace.append(colEnergy, colView, colFarm);
+    root.appendChild(workspace);
+
+    sceneHandle = createEnergyScene(canvas);
   }
 
   function labelled(text: string, control: HTMLElement, tag = ""): HTMLElement {
@@ -260,11 +289,11 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     else if (typeof v === "number") inp.value = String(+(v * Number(inp.dataset.scale ?? 1)).toFixed(3));
   }
 
-  function fieldEl<T>(obj: T, map: Map<keyof T, HTMLInputElement>, f: Field<T>): HTMLElement {
+  function fieldEl<T>(obj: T, map: Map<keyof T, HTMLInputElement>, f: Field<T>, onEdit?: () => void): HTMLElement {
     const inp = el("input");
     if (f.kind === "bool") {
       inp.type = "checkbox";
-      inp.addEventListener("change", () => { (obj[f.k] as boolean) = inp.checked; run(); });
+      inp.addEventListener("change", () => { (obj[f.k] as boolean) = inp.checked; onEdit?.(); run(); });
     } else {
       inp.type = "number";
       inp.inputMode = "decimal";
@@ -276,6 +305,7 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
         const v = Number(inp.value);
         if (!Number.isFinite(v) || inp.value === "") return;
         (obj[f.k] as number) = v / (f.scale ?? 1);
+        onEdit?.();
         run();
       });
     }
@@ -287,13 +317,30 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
   let timer = 0;
   function run(): void {
     clearTimeout(timer);
-    timer = window.setTimeout(() => renderAll(), 120);
+    timer = window.setTimeout(() => renderAll(), 80);
   }
 
   function renderAll(): void {
-    const tower = simulate(cfg);
-    if (tab === "tower") renderTower(tower);
-    else renderFarm(simulateFarm(cfg, fcfg, tower));
+    const effCfg = syncTubesWithLayout(cfg, fcfg);
+    if (fcfg.tubesFollowBeds) {
+      cfg.tubeCount = effCfg.tubeCount;
+      cfg.tubeLength = effCfg.tubeLength;
+      const tc = inputs.get("tubeCount"); if (tc) syncInput(cfg, "tubeCount", tc);
+      const tl = inputs.get("tubeLength"); if (tl) syncInput(cfg, "tubeLength", tl);
+    }
+    const tower = simulate(effCfg);
+    const farm = simulateFarm(effCfg, fcfg, tower);
+    diamValEl.textContent = nf(fcfg.bedDiameter) + NB + "m · " + nf(farm.geo.bedCount);
+    forestValEl.textContent = nf(fcfg.forestShare * 100) + NB + "%";
+    const unsealed = 1 - farm.geo.sealedArea / farm.geo.siteArea;
+    viewCaption.textContent =
+      nf(cfg.floors) + NB + t("energy.3d.floors") + " · " +
+      nf(farm.geo.bedCount) + NB + t("energy.3d.circles") + " · " +
+      nf(farm.geo.bedCropArea) + NB + "m² · " +
+      pct(unsealed) + NB + t("energy.3d.unsealed");
+    renderTower(tower, colEnergy);
+    renderFarm(farm, colFarm);
+    sceneHandle?.update(effCfg, fcfg, farm.geo);
   }
 
   function rows(list: [string, string][], cls = "energy-rows"): HTMLElement {
@@ -318,7 +365,7 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     legendItems: readonly (readonly [string, Key])[],
   ): HTMLElement {
     const NS = "http://www.w3.org/2000/svg";
-    const w = 360, h = 200, padL = 34, padB = 22, top = 8;
+    const w = 360, h = 190, padL = 34, padB = 22, top = 8;
     const sumArr = (a: [number, string][]) => a.reduce((s, x) => s + x[0], 0);
     const max = Math.max(...leftBars.map(sumArr), ...rightBars.map(sumArr), 1);
     const svg = document.createElementNS(NS, "svg");
@@ -376,8 +423,9 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     return wrap;
   }
 
-  function renderTower(r: Result): void {
-    out.replaceChildren();
+  function renderTower(r: Result, host: HTMLElement): void {
+    host.replaceChildren();
+    host.appendChild(el("h2", "energy-col-title", t("energy.col.energy")));
     const e = r.env;
     const y = r.year;
     const head = el("div", "energy-cards");
@@ -390,9 +438,9 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     card(t("energy.k.self"), pct(r.selfSufficiency));
     card(t("energy.k.heat"), nf(r.heatPerM2, 1) + NB + "kWh/m²");
     card(t("energy.k.store"), kwh(r.seasonalStore));
-    out.appendChild(head);
+    host.appendChild(head);
 
-    out.appendChild(section(t("energy.s.budget"), rows([
+    host.appendChild(section(t("energy.s.budget"), rows([
       [t("energy.b.heat"), kwh(y.heat)],
       [t("energy.b.cool"), kwh(y.cool)],
       [t("energy.b.dhw"), kwh(y.dhw)],
@@ -409,14 +457,14 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
       [t("energy.b.perPerson"), kwh(y.demand / cfg.residents)],
     ])));
 
-    out.appendChild(section(t("energy.s.monthly"), pairChart(
+    host.appendChild(section(t("energy.s.monthly"), pairChart(
       "energy.chart", "energy.chartUnit", 1000,
       r.months.map((m) => [[m.baseElec, "base"], [m.hpElec, "hp"], [m.coolElec, "cool"]]),
       r.months.map((m) => [[m.pv, "pv"]]),
       [["base", "energy.l.base"], ["hp", "energy.l.hp"], ["cool", "energy.l.cool"], ["pv", "energy.l.pv"]],
     )));
 
-    out.appendChild(section(t("energy.s.envelope"), rows([
+    host.appendChild(section(t("energy.s.envelope"), rows([
       [t("energy.e.diam"), nf(DESIGN.wallDiameter) + NB + "m · " + nf(cfg.floors) + " × " + nf(DESIGN.floorH, 1) + NB + "m"],
       [t("energy.e.area"), nf(e.heatedArea) + NB + "m² (" + nf(e.floorArea) + NB + "m² × " + nf(cfg.floors) + ")"],
       [t("energy.e.facade"), nf(e.facadeGross) + NB + "m²"],
@@ -435,16 +483,21 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
       [t("energy.e.pvArea"), nf(r.pvRoofArea) + NB + "m² + " + nf(r.pvFacadeArea) + NB + "m²"],
     ])));
 
-    const how = el("div", "energy-how");
+    const how = el("details", "energy-how-details");
+    how.appendChild(el("summary", undefined, t("energy.s.how")));
+    const body = el("div", "energy-how");
     for (const k of ["energy.h.geo", "energy.h.sim", "energy.h.sun", "energy.h.sys", "energy.h.store", "energy.h.bench", "energy.h.limits"] as const) {
-      const para = el("p"); para.innerHTML = t(k); how.appendChild(para);
+      const para = el("p"); para.innerHTML = t(k); body.appendChild(para);
     }
-    out.appendChild(section(t("energy.s.how"), how));
+    how.appendChild(body);
+    host.appendChild(how);
   }
 
-  function renderFarm(f: FarmResult): void {
-    out.replaceChildren();
+  function renderFarm(f: FarmResult, host: HTMLElement): void {
+    host.replaceChildren();
+    host.appendChild(el("h2", "energy-col-title", t("energy.col.farm")));
     const w = f.water, tb = f.tubes, fd = f.food, g = f.geo;
+    const unsealed = 1 - g.sealedArea / g.siteArea;
     const head = el("div", "energy-cards");
     const card = (label: string, value: string, tone = "") => {
       const c = el("div", "energy-card" + (tone ? " " + tone : ""));
@@ -455,9 +508,9 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     card(t("farm.k.tubes"), kwh(tb.totalThermalKWh), tb.totalThermalKWh > 0 ? "ok" : "");
     card(t("farm.k.veg"), pct(fd.vegFruitShare), fd.vegFruitShare >= 1 ? "ok" : "");
     card(t("farm.k.kcal"), pct(fd.kcalShare));
-    out.appendChild(head);
+    host.appendChild(head);
 
-    out.appendChild(section(t("farm.s.water"), rows([
+    host.appendChild(section(t("farm.s.water"), rows([
       [t("farm.w.rain"), nf(w.rainYearMm) + NB + "mm · ET₀ " + nf(w.et0YearMm) + NB + "mm"],
       [t("farm.w.roof"), m3(w.rainRoofM3)],
       [t("farm.w.site"), m3(w.rainSiteM3)],
@@ -472,31 +525,33 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
       [t("farm.w.offMains"), m3(w.totalOffMainsM3)],
     ])));
 
-    out.appendChild(section(t("farm.s.waterChart"), pairChart(
+    host.appendChild(section(t("farm.s.waterChart"), pairChart(
       "farm.waterChart", "farm.waterChartUnit", 1,
       f.months.map((m) => [[m.rainRoofM3 + m.rainSiteM3, "cool"], [m.greyM3, "base"]]),
       f.months.map((m) => [[m.irrM3, "hp"], [m.nonPotableM3, "pv"]]),
       [["cool", "farm.l.rain"], ["base", "farm.l.grey"], ["hp", "farm.l.irr"], ["pv", "farm.l.nonPot"]],
     )));
 
-    out.appendChild(section(t("farm.s.tubes"), rows([
-      [t("farm.t.layout"), nf(cfg.tubeCount) + " × " + nf(cfg.tubeLength) + NB + "m · Ø" + nf(cfg.tubeDiam * 100) + NB + "cm · " + nf(cfg.tubeDepth, 1) + NB + "m"],
+    host.appendChild(section(t("farm.s.tubes"), rows([
+      [t("farm.t.layout"), nf(tb.count) + " × " + nf(tb.lengthM) + NB + "m · Ø" + nf(cfg.tubeDiam * 100) + NB + "cm · " + nf(cfg.tubeDepth, 1) + NB + "m"],
       [t("farm.t.flow"), nf(tb.flowM3h) + NB + "m³/h · " + nf(tb.velocity, 2) + NB + "m/s · ε " + pct(tb.eps)],
       [t("farm.t.heat"), kwh(tb.heatKWh) + " (+" + nf(tb.peakLiftC, 1) + NB + "°C)"],
       [t("farm.t.cool"), kwh(tb.coolKWh) + " (−" + nf(tb.peakDropC, 1) + NB + "°C)"],
       [t("farm.t.elSaved"), tb.toTower && tb.enabled ? kwh(tb.towerElecSavedKWh) : t("farm.t.notLinked")],
     ])));
 
-    out.appendChild(section(t("farm.s.tubeChart"), pairChart(
+    host.appendChild(section(t("farm.s.tubeChart"), pairChart(
       "farm.tubeChart", "farm.tubeChartUnit", 1,
       f.months.map((m) => [[m.tubeHeatKWh, "hp"]]),
       f.months.map((m) => [[m.tubeCoolKWh, "cool"]]),
       [["hp", "farm.l.preheat"], ["cool", "farm.l.precool"]],
     )));
 
-    out.appendChild(section(t("farm.s.food"), rows([
-      [t("farm.fd.beds"), nf(FARM_DESIGN.bedCount) + " × Ø" + nf(FARM_DESIGN.bedRadius * 2) + NB + "m (" + nf(g.bedCropArea) + NB + "m²)"],
-      [t("farm.fd.forest"), nf(g.forestArea) + NB + "m²"],
+    host.appendChild(section(t("farm.s.food"), rows([
+      [t("farm.fd.site"), nf(g.siteArea) + NB + "m² · " + pct(unsealed) + NB + t("energy.3d.unsealed")],
+      [t("farm.fd.beds"), nf(g.bedCount) + " × Ø" + nf(fcfg.bedDiameter) + NB + "m (" + nf(g.bedCropArea) + NB + "m²)"],
+      [t("farm.fd.forest"), nf(g.forestArea) + NB + "m² (" + pct(fcfg.forestShare) + ")"],
+      [t("farm.fd.meadow"), nf(g.meadowArea) + NB + "m²"],
       [t("farm.fd.staple"), kg(fd.stapleKg)],
       [t("farm.fd.veg"), kg(fd.vegKg)],
       [t("farm.fd.legume"), kg(fd.legumeKg)],
@@ -507,22 +562,27 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
       [t("farm.fd.transport"), kwh(fd.transportEnergyKWh)],
     ])));
 
-    const how = el("div", "energy-how");
+    const how = el("details", "energy-how-details");
+    how.appendChild(el("summary", undefined, t("energy.s.how")));
+    const body = el("div", "energy-how");
     for (const k of ["farm.h.geo", "farm.h.water", "farm.h.tubes", "farm.h.food", "farm.h.limits"] as const) {
-      const para = el("p"); para.innerHTML = t(k); how.appendChild(para);
+      const para = el("p"); para.innerHTML = t(k); body.appendChild(para);
     }
-    out.appendChild(section(t("energy.s.how"), how));
+    how.appendChild(body);
+    host.appendChild(how);
+    void FARM_DESIGN;
   }
 
   return {
     open() {
       if (!built) build();
-      if (new URLSearchParams(location.search).get("tab") === "farm" && tab !== "farm") tabFarmBtn.click();
       root.hidden = false;
       root.setAttribute("aria-hidden", "false");
       renderAll();
+      sceneHandle?.setActive(true);
     },
     close() {
+      sceneHandle?.setActive(false);
       root.hidden = true;
       root.setAttribute("aria-hidden", "true");
     },

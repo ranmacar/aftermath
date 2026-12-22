@@ -315,6 +315,9 @@ function closeEnergy(): void {
 for (const id of ["mode-energy", "view3d-energy", "walk-energy"]) {
   document.getElementById(id)?.addEventListener("click", () => openEnergy());
 }
+if (modeFromSearch(location.search) === "energy") {
+  openEnergy();
+}
 
 window.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
