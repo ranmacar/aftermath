@@ -2,10 +2,10 @@
   "latest": {
     "version": "latest",
     "ref": "main",
-    "sha": "36409d726d130ff33a280354e82f233056739d7b",
+    "sha": "348c897321c04b628791988fc000b0efd9ebc427",
     "packageVersion": "1.0.0-dev.0",
     "path": "/play/",
-    "builtAt": "2026-12-16T10:36:00.927Z"
+    "builtAt": "2026-12-22T13:05:27.245Z"
   },
   "versions": [
     {
