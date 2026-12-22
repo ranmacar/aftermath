@@ -10,6 +10,7 @@ import {
 import { attachView3d } from "./view3d";
 import { attachWalk } from "./walk";
 import { attachDigout } from "./digout";
+import { attachEnergy } from "./energy-ui";
 import "./style.css";
 import { networkLocation, takeBrowserPosition, type LngLat } from "./locate";
 import { ensureTilesUnlock } from "./unlock";
@@ -298,8 +299,29 @@ modeLoop.addEventListener("click", () => {
   if (selectedCell) goLoop(selectedCell);
 });
 
+// Energy tab: a full-screen panel over whatever screen is open; it needs no hex.
+const energy = attachEnergy({ onClose: () => closeEnergy() });
+const modeEnergy = document.getElementById("mode-energy");
+function openEnergy(): void {
+  energy.open();
+  modeEnergy?.classList.add("is-on");
+  syncModeUrl("energy");
+}
+function closeEnergy(): void {
+  energy.close();
+  modeEnergy?.classList.remove("is-on");
+  syncModeUrl(mode);
+}
+for (const id of ["mode-energy", "view3d-energy", "walk-energy"]) {
+  document.getElementById(id)?.addEventListener("click", () => openEnergy());
+}
+
 window.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
+  if (energy.isOpen()) {
+    closeEnergy();
+    return;
+  }
   if (mode === "walk" || mode === "habitat" || mode === "loop") {
     if (selectedCell) goLook(selectedCell);
     else goMap();
@@ -390,6 +412,11 @@ map.on("load", () => {
   map.resize();
   const requested = modeFromSearch(location.search);
   if (requested == null) dropInvalidModeParam();
+  if (requested === "energy") {
+    beginMap("start");
+    openEnergy();
+    return;
+  }
   // A valid ?mode= wins over the last session so a shared link opens that screen.
   if (requested && requested !== "map") {
     const cell = demoCell();
