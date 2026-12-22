@@ -40,17 +40,17 @@ export const DESIGN = {
   residents: 30,
 } as const;
 
-export type City = { id: string; name: string; lat: number; kt: number; swing: number; t: number[] };
+export type City = { id: string; name: string; lat: number; kt: number; swing: number; t: number[]; rain: number[] };
 
-/** Monthly mean air temperature (°C, climate normals, rounded), mean clearness index, mean daily swing (K). */
+/** Monthly mean air temperature (°C) and precipitation (mm/month, WMO/national normals, rounded), clearness index, daily swing (K). */
 export const CITIES: City[] = [
-  { id: "berlin", name: "Berlin", lat: 52.5, kt: 0.42, swing: 8, t: [0.6, 1.4, 4.8, 9.4, 14.2, 17.4, 19.6, 19.1, 15.0, 9.8, 5.0, 1.8] },
-  { id: "nitra", name: "Nitra", lat: 48.3, kt: 0.46, swing: 10, t: [-0.5, 1.5, 6, 11.5, 16.5, 19.8, 21.7, 21.3, 16.6, 11, 5.3, 0.8] },
-  { id: "stockholm", name: "Stockholm", lat: 59.3, kt: 0.43, swing: 6, t: [-1.6, -2, 0.9, 5.8, 11.2, 15.6, 18.6, 17.6, 12.9, 7.5, 3, -0.2] },
-  { id: "madrid", name: "Madrid", lat: 40.4, kt: 0.58, swing: 12, t: [6.3, 7.9, 11.2, 12.9, 16.7, 22.2, 25.6, 25.1, 20.9, 15.1, 9.9, 6.9] },
-  { id: "cairo", name: "Cairo", lat: 30.0, kt: 0.63, swing: 11, t: [14, 15.3, 17.8, 21.5, 25, 27.3, 28.1, 28, 26.4, 23.5, 19.3, 15.5] },
-  { id: "singapore", name: "Singapore", lat: 1.35, kt: 0.45, swing: 6, t: [26.5, 27.1, 27.5, 28, 28.3, 28.3, 27.9, 27.9, 27.6, 27.6, 27, 26.4] },
-  { id: "denver", name: "Denver", lat: 39.7, kt: 0.6, swing: 15, t: [-0.4, 0.6, 4.6, 8.7, 14, 19.5, 23, 21.9, 17.3, 10.4, 4.1, -0.6] },
+  { id: "berlin", name: "Berlin", lat: 52.5, kt: 0.42, swing: 8, t: [0.6, 1.4, 4.8, 9.4, 14.2, 17.4, 19.6, 19.1, 15.0, 9.8, 5.0, 1.8], rain: [42, 33, 39, 34, 52, 62, 60, 58, 46, 40, 44, 50] },
+  { id: "nitra", name: "Nitra", lat: 48.3, kt: 0.46, swing: 10, t: [-0.5, 1.5, 6, 11.5, 16.5, 19.8, 21.7, 21.3, 16.6, 11, 5.3, 0.8], rain: [31, 29, 33, 38, 59, 64, 57, 52, 46, 40, 47, 44] },
+  { id: "stockholm", name: "Stockholm", lat: 59.3, kt: 0.43, swing: 6, t: [-1.6, -2, 0.9, 5.8, 11.2, 15.6, 18.6, 17.6, 12.9, 7.5, 3, -0.2], rain: [37, 29, 27, 29, 34, 62, 62, 66, 53, 51, 48, 48] },
+  { id: "madrid", name: "Madrid", lat: 40.4, kt: 0.58, swing: 12, t: [6.3, 7.9, 11.2, 12.9, 16.7, 22.2, 25.6, 25.1, 20.9, 15.1, 9.9, 6.9], rain: [33, 35, 26, 45, 51, 21, 12, 10, 22, 60, 58, 48] },
+  { id: "cairo", name: "Cairo", lat: 30.0, kt: 0.63, swing: 11, t: [14, 15.3, 17.8, 21.5, 25, 27.3, 28.1, 28, 26.4, 23.5, 19.3, 15.5], rain: [5, 4, 4, 1, 1, 0, 0, 0, 0, 1, 3, 6] },
+  { id: "singapore", name: "Singapore", lat: 1.35, kt: 0.45, swing: 6, t: [26.5, 27.1, 27.5, 28, 28.3, 28.3, 27.9, 27.9, 27.6, 27.6, 27, 26.4], rain: [222, 105, 152, 155, 171, 131, 146, 152, 156, 155, 250, 319] },
+  { id: "denver", name: "Denver", lat: 39.7, kt: 0.6, swing: 15, t: [-0.4, 0.6, 4.6, 8.7, 14, 19.5, 23, 21.9, 17.3, 10.4, 4.1, -0.6], rain: [10, 11, 23, 43, 55, 49, 55, 40, 34, 25, 16, 9] },
 ];
 
 export type Level = "passive" | "good" | "standard" | "old";
@@ -64,7 +64,7 @@ export const LEVELS: Record<Level, { wall: number; win: number; roof: number; fl
 
 export type Config = {
   city: string;
-  lat: number; kt: number; hdd: number; cdd: number; // custom location
+  lat: number; kt: number; hdd: number; cdd: number; rainYear: number; // custom location
   floors: number;
   residents: number;
   level: Level;
@@ -84,10 +84,13 @@ export type Config = {
   solarThermal: boolean; stArea: number; stEff: number;
   cop: number; copDhw: number; eer: number; coolToDhw: boolean;
   storeKWh: number; storeEff: number;
+  /** Earth tubes at crop-circle centres (assumption, not in CAD yet). */
+  earthTubes: boolean; earthTubeToTower: boolean;
+  tubeCount: number; tubeLength: number; tubeDiam: number; tubeDepth: number; soilDiff: number; tubeAirflow: number;
 };
 
 export const DEFAULTS: Config = {
-  city: "berlin", lat: 52.5, kt: 0.42, hdd: 3000, cdd: 100,
+  city: "berlin", lat: 52.5, kt: 0.42, hdd: 3000, cdd: 100, rainYear: 560,
   floors: DESIGN.floors, residents: DESIGN.residents,
   level: "passive", ...pickLevel("passive"),
   doorGlass: 0.5, atriumGlassH: 6, atriumFactor: 0.5,
@@ -99,6 +102,8 @@ export const DEFAULTS: Config = {
   solarThermal: false, stArea: 40, stEff: 0.5,
   cop: 3.5, copDhw: 2.8, eer: 4, coolToDhw: true,
   storeKWh: 200, storeEff: 0.85,
+  earthTubes: true, earthTubeToTower: true,
+  tubeCount: 18, tubeLength: 30, tubeDiam: 0.15, tubeDepth: 2.5, soilDiff: 0.043, tubeAirflow: 1800,
 };
 
 export function pickLevel(l: Level): Pick<Config, "uWall" | "uWin" | "uRoof" | "uFloor" | "leak"> {
@@ -173,7 +178,7 @@ export function fitTemps(hdd: number, cdd: number, lat: number): number[] {
 export function climateOf(c: Config): City {
   const preset = CITIES.find((x) => x.id === c.city);
   if (preset) return preset;
-  return { id: "custom", name: "", lat: c.lat, kt: c.kt, swing: 8, t: fitTemps(c.hdd, c.cdd, c.lat) };
+  return { id: "custom", name: "", lat: c.lat, kt: c.kt, swing: 8, t: fitTemps(c.hdd, c.cdd, c.lat), rain: MONTH_DAYS.map((d) => (c.rainYear * d) / 365) };
 }
 
 export type Sun = { alt: number; az: number; ghi: number; dhi: number; dni: number };
@@ -234,8 +239,37 @@ export type Result = {
 
 const sum = (rows: MonthRow[], k: keyof MonthRow): number => rows.reduce((a, r) => a + r[k], 0);
 
+/** Kusuda–Achenbach (1965) undisturbed ground temperature (°C) at depth z (m) on day n (1..365). */
+export function soilTemp(tMean: number, amp: number, n0: number, z: number, alpha: number, day: number): number {
+  const a = Math.max(0.005, alpha);
+  const damp = Math.exp(-z * Math.sqrt(Math.PI / (365 * a)));
+  const lag = (z / 2) * Math.sqrt(365 / (Math.PI * a));
+  return tMean - amp * damp * Math.cos((2 * Math.PI * (day - n0 - lag)) / 365);
+}
+
+/** Earth-tube NTU effectiveness, air speed (m/s), and total airflow (m³/s) for parallel buried pipes. */
+export function earthTubeProps(c: Config, volume: number): { eps: number; velocity: number; flowM3s: number; flowM3h: number } {
+  const flowM3h = c.earthTubeToTower ? volume * c.ventAch : Math.max(10, c.tubeAirflow);
+  const flowM3s = flowM3h / 3600;
+  const n = Math.max(1, Math.round(c.tubeCount));
+  const d = Math.max(0.05, c.tubeDiam);
+  const z = Math.max(d, c.tubeDepth);
+  const L = Math.max(1, c.tubeLength);
+  const vt = flowM3s / n;
+  const area = (Math.PI * d * d) / 4;
+  const velocity = vt / area;
+  const Re = (velocity * d) / 1.5e-5;
+  const Nu = Re > 2300 ? 0.023 * Math.pow(Re, 0.8) * Math.pow(0.71, 0.4) : 3.66;
+  const hc = (Nu * 0.026) / d;
+  const rAir = 1 / (Math.PI * d * hc);
+  const rSoil = Math.log(Math.max(1.1, (2 * z) / d)) / (2 * Math.PI * 1.2); // loamy soil k ≈ 1.2 W/mK (assumption)
+  const UL = 1 / (rAir + rSoil);
+  const eps = vt > 0 ? 1 - Math.exp(-(UL * L) / (1200 * vt)) : 0;
+  return { eps, velocity, flowM3s, flowM3h };
+}
+
 /** Interpolated outdoor temperature at hour-of-year t (°C). */
-function outdoor(cl: City, t: number): number {
+export function outdoor(cl: City, t: number): number {
   const day = t / 24;
   let acc = 0, m = 0;
   const mids: number[] = [];
@@ -254,8 +288,14 @@ export function simulate(c: Config): Result {
   const cl = climateOf(c);
   const C = c.heavyness * env.heatedArea; // Wh/K
   const H = env.ua.total;
-  const hVentBase = env.hVent;
+  const hMech = 0.34 * env.volume * c.ventAch * (1 - c.hrv);
+  const hLeak = 0.34 * env.volume * c.leak;
   const hPurge = 0.34 * env.volume * c.purgeAch;
+  const etOn = c.earthTubes && c.earthTubeToTower;
+  const et = earthTubeProps(c, env.volume);
+  const tMean = cl.t.reduce((a, b) => a + b, 0) / 12;
+  const tAmp = (Math.max(...cl.t) - Math.min(...cl.t)) / 2;
+  const n0 = cl.lat < 0 ? 196 : 15;
   const winHeadGap = DESIGN.floorH - 0.25 - (0.9 + DESIGN.windowH); // slab 0.25 m (assumption), sill 0.9 m (WINDOW_SILL)
   const roofArea = Math.max(0, env.roofDisc * c.roofPvShare - (c.solarThermal ? c.stArea : 0));
   const facadePv = 2 * Math.PI * (DESIGN.outerDiameter / 2) * c.balustradeH * c.floors * c.facadePvShare;
@@ -291,8 +331,16 @@ export function simulate(c: Config): Result {
           const solar = (env.glazing * winIrr * shade + env.atriumGlass * atriumIrr * shade) * c.gWin;
           const gains = people + baseW * 0.8 + solar;
           const purge = To < Ti - 1 && Ti > c.tCool - 2 ? hPurge : 0;
-          const Hh = H + hVentBase + purge;
-          let free = Ti + (gains - Hh * (Ti - To)) / C;
+          let ventLoss = (hMech + hLeak + purge) * (Ti - To);
+          if (etOn) {
+            const ts = soilTemp(tMean, tAmp, n0, c.tubeDepth, c.soilDiff, n);
+            const dt = et.eps * (ts - To);
+            const preHeat = Ti < c.tHeat + 1 && dt > 0;
+            const preCool = Ti > c.tCool - 2 && dt < 0;
+            if (preHeat) ventLoss = hMech * (Ti - (To + dt)) + (hLeak + purge) * (Ti - To);
+            else if (preCool) ventLoss = 0.34 * env.volume * c.ventAch * (Ti - (To + dt)) + (hLeak + purge) * (Ti - To);
+          }
+          let free = Ti + (gains - H * (Ti - To) - ventLoss) / C;
           let qHeat = 0, qCool = 0;
           if (free < c.tHeat) { qHeat = (c.tHeat - free) * C; free = c.tHeat; }
           else if (free > c.tCool) { qCool = (free - c.tCool) * C; free = c.tCool; }

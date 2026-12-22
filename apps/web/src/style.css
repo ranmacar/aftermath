@@ -834,3 +834,7 @@ textarea {
 .energy-how p { font-size: 0.8rem; line-height: 1.45; color: var(--muted); }
 .energy-how strong { color: var(--fg); }
 .energy-lang { flex: 0 0 auto; }
+
+.energy-tabs { display: flex; gap: 0.35rem; margin: 0.5rem auto 0.75rem; padding: 0.2rem; border-radius: 999px; background: #1b2116; width: fit-content; }
+.energy-tab { min-height: 36px; padding: 0 1.1rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 0.85rem; cursor: pointer; }
+.energy-tab.is-on { background: #2a3322; color: var(--ok); font-weight: 600; }
