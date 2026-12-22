@@ -1,6 +1,8 @@
 # Dlhá hra: 100 miliárd ľudí do roku 2500
 
-Zámerne obrovské číslo, aby sa zmenila otázka. Nie „ako málo ľudí unesie Zem?“, ale „ako by tu mohlo žiť oveľa viac ľudí, zatiaľ čo krajina bohatne?“
+100 miliárd ľudí do roku 2500 je zámerne obrovské číslo, aby sa zmenila otázka. Nie „ako málo ľudí unesie Zem?“, ale „ako by tu mohlo žiť oveľa viac ľudí, zatiaľ čo krajina bohatne?“
+
+V hre sa z toho stáva spoločný cieľ: všetci hráči spolu rozrastajú mapu smerom k 100 miliardám ľudí a krajina pritom bohatne, nie chudobne. (Plánované, v prototype zatiaľ nie je.)
 
 Ak každá domácnosť býva vo veži, ktorá sa snaží zachovať približne 95 % svojho pozemku ako pôdu, vodu a rastliny, a veže tvoria siete naprieč regiónmi, hustota prestane znamenať betón. To je dlhodobý horizont, na ktorý projekt ukazuje.
 
