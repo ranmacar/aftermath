@@ -877,3 +877,11 @@ textarea {
 .cmp-card.is-arbolis { border-left: 3px solid #6cc97e; }
 .cmp-card.is-arable { border-left: 3px solid #d6a94e; }
 .cmp-card.is-suburb { border-left: 3px solid #e06b5c; }
+
+.cmp-scenarios { display: flex; gap: 4px; margin: 4px 0 8px; background: rgba(255,255,255,0.05); padding: 3px; border-radius: 999px; }
+.cmp-sc-btn { flex: 1; border: 0; background: transparent; color: var(--muted); font-size: 11px; font-weight: 600; padding: 5px 8px; border-radius: 999px; cursor: pointer; }
+.cmp-sc-btn.is-on { background: rgba(163, 217, 119, 0.2); color: #e8f5dc; }
+.cmp-verdict { font-size: 12px; font-weight: 600; padding: 8px 10px; border-radius: 8px; margin-bottom: 8px; line-height: 1.35; }
+.cmp-verdict.is-par { background: rgba(108, 201, 126, 0.14); border: 1px solid rgba(108, 201, 126, 0.35); color: #c9f0d0; }
+.cmp-verdict.is-above { background: rgba(108, 201, 126, 0.2); border: 1px solid rgba(108, 201, 126, 0.5); color: #d8f8de; }
+.cmp-verdict.is-below { background: rgba(214, 169, 78, 0.16); border: 1px solid rgba(214, 169, 78, 0.45); color: #f5deb0; }

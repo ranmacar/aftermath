@@ -7,7 +7,7 @@ import { CITIES, DEFAULTS, DESIGN, LEVELS, pickLevel, simulate, type Config, typ
 import { createEnergyScene, type EnergySceneHandle } from "./energy-scene";
 import { FARM_DEFAULTS, FARM_DESIGN, simulateFarm, syncTubesWithLayout, type FarmConfig, type FarmLayout, type FarmResult } from "./farm-model";
 import { ECON_DEFAULTS, simulateEconomics, type EconConfig, type EconResult } from "./econ-model";
-import { COMPARE_DEFAULTS, simulateCompare, type CompareConfig, type CompareResult, type ScenarioSummary } from "./compare-model";
+import { COMPARE_DEFAULTS, simulateCompare, type CompareConfig, type CompareResult, type CompareScenario, type ScenarioSummary } from "./compare-model";
 import { getLang, t, type Key } from "./i18n";
 import { mountLangSwitch } from "./i18n-dom";
 
@@ -811,6 +811,29 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
   function renderCompareLeft(cm: CompareResult, host: HTMLElement): void {
     host.innerHTML = "";
     host.appendChild(el("h2", "energy-col-title", t("cmp.col.left")));
+
+    // Scenario preset switcher: Cautious (safe default) / Expected / Optimistic
+    const scBar = el("div", "cmp-scenarios");
+    scBar.setAttribute("role", "tablist");
+    for (const sc of ["cautious", "expected", "optimistic"] as CompareScenario[]) {
+      const btn = el("button", "cmp-sc-btn" + (ccfg.scenario === sc ? " is-on" : ""), t(sc === "cautious" ? "cmp.sc.cautious" : sc === "expected" ? "cmp.sc.expected" : "cmp.sc.optimistic"));
+      btn.type = "button";
+      btn.setAttribute("role", "tab");
+      btn.addEventListener("click", () => { ccfg.scenario = sc; renderAll(); });
+      scBar.appendChild(btn);
+    }
+    host.appendChild(scBar);
+
+    // Computed plain-language verdict line (no hard-coded claims)
+    const diffStr = nf(Math.abs(cm.yieldDiffPp), 1);
+    const verdictKey: Key = cm.verdict === "par" ? "cmp.verdict.par" : cm.verdict === "above" ? "cmp.verdict.above" : "cmp.verdict.below";
+    const vEl = el("div", "cmp-verdict is-" + cm.verdict, t(verdictKey, {
+      diff: diffStr,
+      arYield: nf(cm.arbolis.netYieldPct ?? 0, 1),
+      subYield: nf(cm.suburb.netYieldPct ?? 0, 1),
+    }));
+    host.appendChild(vEl);
+
     host.appendChild(el("p", "energy-note", t("cmp.plotNote", {
       ha: nf(cm.siteHa, 2),
       m2: nf(cm.siteAreaM2),
@@ -819,11 +842,11 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     const list = [cm.arbolis, cm.arable, cm.suburb];
     const barsWrap = el("div", "energy-sec");
     barsWrap.appendChild(el("h3", undefined, t("cmp.s.bars")));
-    barsWrap.appendChild(cmpBarGroup(t("cmp.m.upfront"), list.map((s) => ({
-      label: scenarioName(s.id), value: s.upfrontCostEur, text: eurK(s.upfrontCostEur), tone: s.id,
+    barsWrap.appendChild(cmpBarGroup(t("cmp.m.capexRes"), [cm.arbolis, cm.suburb].map((s) => ({
+      label: scenarioName(s.id), value: s.capexPerResidentEur ?? 0, text: s.capexPerResidentEur != null ? eurK(s.capexPerResidentEur) + "/res" : "—", tone: s.id,
     }))));
-    barsWrap.appendChild(cmpBarGroup(t("cmp.m.netYear"), list.map((s) => ({
-      label: scenarioName(s.id), value: s.netYearlyEur, text: eur(s.netYearlyEur) + "/yr", tone: s.id,
+    barsWrap.appendChild(cmpBarGroup(t("cmp.m.netYield"), [cm.arbolis, cm.suburb].map((s) => ({
+      label: scenarioName(s.id), value: Math.max(0, s.netYieldPct ?? 0), text: s.netYieldPct != null ? nf(s.netYieldPct, 1) + NB + "%/yr" : "—", tone: s.id,
     }))));
     barsWrap.appendChild(cmpBarGroup(t("cmp.m.sealed"), list.map((s) => ({
       label: scenarioName(s.id), value: s.sealedPct, text: pct(s.sealedPct), tone: s.id,
@@ -836,13 +859,17 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
       card.appendChild(el("p", "energy-note", t(
         s.id === "arbolis" ? "cmp.desc.arbolis" : s.id === "arable" ? "cmp.desc.arable" : "cmp.desc.suburb"
       )));
-      card.appendChild(rows([
+      const cardRows: [string, string][] = [
         [t("cmp.m.people"), nf(s.peopleHoused)],
-        [t("cmp.m.upfront"), eurK(s.upfrontCostEur)],
+        [t("cmp.m.upfront"), s.upfrontCostEur > 0 ? eurK(s.upfrontCostEur) : "€0"],
+        [t("cmp.m.capexRes"), s.capexPerResidentEur != null ? eurK(s.capexPerResidentEur) : "—"],
         [t("cmp.m.revYear"), eur(s.yearlyRevenueEur)],
         [t("cmp.m.runYear"), "−" + eur(s.yearlyRunningCostEur)],
+        ...(s.id === "arbolis" ? [[t("cmp.m.labour"), nf(s.farmLabourFte, 2) + NB + "FTE (−" + eur(s.farmLabourEur) + ")"] as [string, string]] : []),
         [t("cmp.m.netYear"), eur(s.netYearlyEur)],
-      ]));
+        [t("cmp.m.netYield"), s.netYieldPct != null ? nf(s.netYieldPct, 2) + NB + "%/yr" : "—"],
+      ];
+      card.appendChild(rows(cardRows));
       host.appendChild(card);
     }
   }
@@ -883,7 +910,7 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     const how = el("details", "energy-how-details");
     how.appendChild(el("summary", undefined, t("energy.s.how")));
     const body = el("div", "energy-how");
-    for (const k of ["cmp.how.arable", "cmp.how.suburb", "cmp.how.co2"] as const) {
+    for (const k of ["cmp.how.scenarios", "cmp.how.arable", "cmp.how.suburb", "cmp.how.co2"] as const) {
       const para = el("p"); para.innerHTML = t(k); body.appendChild(para);
     }
     how.appendChild(body);

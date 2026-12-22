@@ -80,7 +80,7 @@ export const ECON_DEFAULTS: EconConfig = {
   allInPremiumM2: 1.5,
   rentMultiplier: 20.7,
   commMultiplier: 18.2,
-  buildCostM2: 3000,
+  buildCostM2: 4300,
   farmLandM2: 1.35,
   buildLandM2: 150,
   capexPvKwp: 1100,
