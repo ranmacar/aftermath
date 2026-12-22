@@ -147,14 +147,22 @@ export function createEnergyScene(canvas: HTMLCanvasElement): EnergySceneHandle 
       slab.position.y = i * DESIGN.floorH + 0.14; slab.material = mSlab; slab.parent = root;
     }
 
-    const atriumH = Math.max(0.5, cfg.atriumGlassH);
-    const atrium = MeshBuilder.CreateCylinder("atrium", { diameter: DESIGN.wallDiameter, height: atriumH, tessellation: 24 }, scene);
-    atrium.position.y = towerH + atriumH / 2; atrium.material = mGlass; atrium.parent = root;
-
-    const roof = MeshBuilder.CreateCylinder("solar-disc", { diameter: DESIGN.outerDiameter, height: 0.35, tessellation: 24 }, scene);
-    roof.position.y = towerH + atriumH + 0.3;
-    roof.rotation.x = -(DESIGN.roofPitchDeg * Math.PI) / 180;
+    // Solar disc as in stages.ts: hinged on its low (south, −Z) rim at the top slab and pitched up to the north
+    // (rotation.x = −pitch, +Z high), so it faces south. Centre lift = R·sin(pitch), shift = −R·(1 − cos(pitch)).
+    const pitch = (DESIGN.roofPitchDeg * Math.PI) / 180;
+    const roofR = DESIGN.outerDiameter / 2;
+    const discY = towerH + 0.28 + roofR * Math.sin(pitch) + 0.08;
+    const discZ = -roofR * (1 - Math.cos(pitch));
+    const roof = MeshBuilder.CreateCylinder("solar-disc", { diameter: DESIGN.outerDiameter, height: 0.3, tessellation: 32 }, scene);
+    roof.rotation.x = -pitch;
+    roof.position.set(0, discY, discZ);
     roof.material = mSolar; roof.parent = root;
+
+    // Atrium glass under the disc: a ring on the drum, kept below the pitched plane at its lowest (south) point.
+    const lowUnder = discY + (-DESIGN.wallDiameter / 2 - discZ) * Math.tan(pitch) - 0.2 - towerH - 0.28;
+    const atriumH = Math.max(0.3, lowUnder);
+    const atrium = MeshBuilder.CreateCylinder("atrium", { diameter: DESIGN.wallDiameter, height: atriumH, tessellation: 24 }, scene);
+    atrium.position.y = towerH + 0.28 + atriumH / 2; atrium.material = mGlass; atrium.parent = root;
 
     // 3. Crop circles (Agrokruh beds) + pivot posts
     for (let i = 0; i < geo.circles.length; i++) {
