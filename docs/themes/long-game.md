@@ -1,6 +1,8 @@
 # The long game: 100 billion people by 2500
 
-A deliberately big number, to change the question. Not "how few people can the Earth bear?" but "how could many more people live here while the land gets richer?"
+100 billion people by 2500 is a deliberately big number, to change the question. Not "how few people can the Earth bear?" but "how could many more people live here while the land gets richer?"
+
+In the game it becomes the shared goal: all players together growing the map towards 100 billion people, with the land getting richer, not poorer. (Planned, not in the prototype yet.)
 
 If every household lives in a tower that aims to keep about 95% of its land as soil, water and plants, and towers form networks across regions, density stops meaning concrete. That's the long-term horizon the project points at.
 
