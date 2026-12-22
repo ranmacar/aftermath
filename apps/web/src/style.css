@@ -860,3 +860,7 @@ textarea {
   .energy-col-view { order: 0; position: sticky; top: 0.75rem; }
   .energy-3d-canvas { height: 70vh; max-height: 680px; }
 }
+
+.energy-tabs { display: flex; gap: 0.35rem; margin: 0.4rem 0 0.6rem; padding: 0.2rem; border-radius: 999px; background: #1b2116; width: fit-content; }
+.energy-tab { min-height: 36px; padding: 0 1rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 0.84rem; cursor: pointer; }
+.energy-tab.is-on { background: #2a3322; color: var(--ok); font-weight: 600; }

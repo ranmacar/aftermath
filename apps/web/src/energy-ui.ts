@@ -6,6 +6,7 @@
 import { CITIES, DEFAULTS, DESIGN, LEVELS, pickLevel, simulate, type Config, type Level, type Result } from "./energy-model";
 import { createEnergyScene, type EnergySceneHandle } from "./energy-scene";
 import { FARM_DEFAULTS, FARM_DESIGN, simulateFarm, syncTubesWithLayout, type FarmConfig, type FarmLayout, type FarmResult } from "./farm-model";
+import { ECON_DEFAULTS, simulateEconomics, type EconConfig, type EconResult } from "./econ-model";
 import { getLang, t, type Key } from "./i18n";
 import { mountLangSwitch } from "./i18n-dom";
 
@@ -17,6 +18,8 @@ const kwh = (n: number): string => (Math.abs(n) >= 10000 ? nf(n / 1000, 1) + NB 
 const m3 = (n: number): string => nf(n) + NB + "m³";
 const kg = (n: number): string => (Math.abs(n) >= 10000 ? nf(n / 1000, 1) + NB + "t" : nf(n) + NB + "kg");
 const pct = (x: number): string => nf(x * 100) + NB + "%";
+const eur = (n: number, digits = 0): string => (n < 0 ? "−" : "") + "€" + nf(Math.abs(n), digits);
+const eurK = (n: number): string => (Math.abs(n) >= 1_000_000 ? "€" + nf(n / 1_000_000, 2) + NB + "M" : eur(n));
 
 type Field<T> =
   | { k: keyof T; label: Key; kind: "num"; step: number; min?: number; max?: number; scale?: number; tag: "design" | "assumption" | "input" }
@@ -103,6 +106,42 @@ const FARM_GROUPS: { title: Key; fields: Field<FarmConfig>[] }[] = [
   ] },
 ];
 
+
+const ECON_GROUPS: { title: Key; fields: Field<EconConfig>[] }[] = [
+  { title: "econ.g.energyWater", fields: [
+    { k: "elecPrice", label: "econ.f.elecPrice", kind: "num", step: 0.01, min: 0.05, max: 1.5, tag: "assumption" },
+    { k: "feedInPrice", label: "econ.f.feedInPrice", kind: "num", step: 0.005, min: 0, max: 0.5, tag: "assumption" },
+    { k: "refHeatPrice", label: "econ.f.refHeatPrice", kind: "num", step: 0.01, min: 0.02, max: 0.5, tag: "assumption" },
+    { k: "refHeatPerM2", label: "econ.f.refHeatPerM2", kind: "num", step: 10, min: 20, max: 250, tag: "assumption" },
+    { k: "waterCombinedPrice", label: "econ.f.waterCombined", kind: "num", step: 0.1, min: 0.5, max: 15, tag: "assumption" },
+    { k: "waterFreshPrice", label: "econ.f.waterFresh", kind: "num", step: 0.1, min: 0.2, max: 10, tag: "assumption" },
+  ] },
+  { title: "econ.g.food", fields: [
+    { k: "foodRetailMode", label: "econ.f.foodRetail", kind: "bool", tag: "assumption" },
+    { k: "retailMult", label: "econ.f.retailMult", kind: "num", step: 0.1, min: 1, max: 4, tag: "assumption" },
+    { k: "priceStaple", label: "econ.f.priceStaple", kind: "num", step: 0.05, min: 0.1, max: 5, tag: "assumption" },
+    { k: "priceVeg", label: "econ.f.priceVeg", kind: "num", step: 0.1, min: 0.2, max: 10, tag: "assumption" },
+    { k: "priceLegume", label: "econ.f.priceLegume", kind: "num", step: 0.1, min: 0.2, max: 10, tag: "assumption" },
+    { k: "priceForest", label: "econ.f.priceForest", kind: "num", step: 0.1, min: 0.2, max: 10, tag: "assumption" },
+  ] },
+  { title: "econ.g.housing", fields: [
+    { k: "livingShare", label: "econ.f.livingShare", kind: "num", step: 2, min: 50, max: 95, scale: 100, tag: "assumption" },
+    { k: "coldRentM2", label: "econ.f.coldRent", kind: "num", step: 0.5, min: 4, max: 40, tag: "assumption" },
+    { k: "allInRentMode", label: "econ.f.allInMode", kind: "bool", tag: "assumption" },
+    { k: "allInPremiumM2", label: "econ.f.allInPrem", kind: "num", step: 0.25, min: 0, max: 6, tag: "assumption" },
+    { k: "rentMultiplier", label: "econ.f.multiplier", kind: "num", step: 0.5, min: 8, max: 40, tag: "assumption" },
+    { k: "buildCostM2", label: "econ.f.buildCost", kind: "num", step: 250, min: 1000, max: 8000, tag: "assumption" },
+    { k: "farmLandM2", label: "econ.f.farmLand", kind: "num", step: 0.1, min: 0.2, max: 20, tag: "assumption" },
+    { k: "buildLandM2", label: "econ.f.buildLand", kind: "num", step: 25, min: 10, max: 2000, tag: "assumption" },
+  ] },
+  { title: "econ.g.capex", fields: [
+    { k: "capexPvKwp", label: "econ.f.capexPv", kind: "num", step: 100, min: 300, max: 3000, tag: "assumption" },
+    { k: "capexStoreKwh", label: "econ.f.capexStore", kind: "num", step: 50, min: 100, max: 1500, tag: "assumption" },
+    { k: "capexTubeM", label: "econ.f.capexTube", kind: "num", step: 10, min: 10, max: 300, tag: "assumption" },
+    { k: "capexCisternM3", label: "econ.f.capexCistern", kind: "num", step: 50, min: 50, max: 1500, tag: "assumption" },
+  ] },
+];
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
@@ -123,9 +162,14 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
 
   const cfg: Config = { ...DEFAULTS };
   const fcfg: FarmConfig = { ...FARM_DEFAULTS };
+  const ecfg: EconConfig = { ...ECON_DEFAULTS };
+  let view: "phys" | "econ" = "phys";
   let built = false;
   const inputs = new Map<keyof Config, HTMLInputElement>();
   const finputs = new Map<keyof FarmConfig, HTMLInputElement>();
+  const einputs = new Map<keyof EconConfig, HTMLInputElement>();
+  let viewPhysBtn: HTMLButtonElement;
+  let viewEconBtn: HTMLButtonElement;
   let colEnergy: HTMLElement;
   let colFarm: HTMLElement;
   let viewCaption: HTMLElement;
@@ -147,6 +191,22 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     top.appendChild(close);
     header.appendChild(top);
     header.appendChild(el("p", "energy-note", t("energy.rough")));
+    const switchBar = el("div", "energy-tabs");
+    switchBar.setAttribute("role", "tablist");
+    viewPhysBtn = el("button", "energy-tab is-on", t("econ.view.phys"));
+    viewPhysBtn.type = "button"; viewPhysBtn.setAttribute("role", "tab");
+    viewEconBtn = el("button", "energy-tab", t("econ.view.econ"));
+    viewEconBtn.type = "button"; viewEconBtn.setAttribute("role", "tab");
+    const setView = (next: "phys" | "econ") => {
+      view = next;
+      viewPhysBtn.classList.toggle("is-on", view === "phys");
+      viewEconBtn.classList.toggle("is-on", view === "econ");
+      renderAll();
+    };
+    viewPhysBtn.addEventListener("click", () => setView("phys"));
+    viewEconBtn.addEventListener("click", () => setView("econ"));
+    switchBar.append(viewPhysBtn, viewEconBtn);
+    header.appendChild(switchBar);
 
     // Quick controls bar (always reachable: location, layout, floors, residents, sliders).
     const quick = el("div", "energy-quick");
@@ -242,6 +302,12 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
       for (const f of g.fields) box.appendChild(fieldEl(fcfg, finputs, f));
       menuGrid.appendChild(box);
     }
+    for (const g of ECON_GROUPS) {
+      const box = el("fieldset", "energy-group");
+      box.appendChild(el("legend", undefined, t(g.title)));
+      for (const f of g.fields) box.appendChild(fieldEl(ecfg, einputs, f));
+      menuGrid.appendChild(box);
+    }
     menu.appendChild(menuGrid);
 
     const reset = el("button", "energy-reset", t("energy.reset"));
@@ -249,12 +315,14 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     reset.addEventListener("click", () => {
       Object.assign(cfg, DEFAULTS);
       Object.assign(fcfg, FARM_DEFAULTS);
+      Object.assign(ecfg, ECON_DEFAULTS);
       citySel.value = cfg.city; lvl.value = cfg.level; layoutSel.value = fcfg.layout;
       diamRange.value = String(fcfg.bedDiameter);
       forestRange.value = String(Math.round(fcfg.forestShare * 100));
       customBox.hidden = true;
       for (const [k, inp] of inputs) syncInput(cfg, k, inp);
       for (const [k, inp] of finputs) syncInput(fcfg, k, inp);
+      for (const [k, inp] of einputs) syncInput(ecfg, k, inp);
       run();
     });
     menu.appendChild(reset);
@@ -338,8 +406,14 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
       nf(farm.geo.bedCount) + NB + t("energy.3d.circles") + " · " +
       nf(farm.geo.bedCropArea) + NB + "m² · " +
       pct(unsealed) + NB + t("energy.3d.unsealed");
-    renderTower(tower, colEnergy);
-    renderFarm(farm, colFarm);
+    if (view === "phys") {
+      renderTower(tower, colEnergy);
+      renderFarm(farm, colFarm);
+    } else {
+      const ec = simulateEconomics(effCfg, fcfg, ecfg, tower, farm);
+      renderEconLeft(ec, colEnergy);
+      renderEconRight(ec, colFarm);
+    }
     sceneHandle?.update(effCfg, fcfg, farm.geo);
   }
 
@@ -573,9 +647,98 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     void FARM_DESIGN;
   }
 
+
+  function renderEconLeft(ec: EconResult, host: HTMLElement): void {
+    host.replaceChildren();
+    host.appendChild(el("h2", "energy-col-title", t("econ.col.left")));
+    const head = el("div", "energy-cards");
+    const card = (label: string, value: string, tone = "") => {
+      const c = el("div", "energy-card" + (tone ? " " + tone : ""));
+      c.append(el("b", undefined, value), el("span", undefined, label));
+      head.appendChild(c);
+    };
+    card(t("econ.k.grand"), eur(ec.totals.grandTotalEur), "ok");
+    card(t("econ.k.housing"), eur(ec.housing.totalRentYear));
+    card(t("econ.k.enWater"), eur(ec.totals.energyAndWaterEur), "ok");
+    card(t("econ.k.food"), eur(ec.food.totalEur), "ok");
+    host.appendChild(head);
+    host.appendChild(el("p", "energy-note", t("econ.note.dominates")));
+
+    host.appendChild(section(t("econ.s.totals"), rows([
+      [t("econ.t.housing"), eur(ec.housing.totalRentYear) + " (" + pct(ec.housing.totalRentYear / Math.max(1, ec.totals.grandTotalEur)) + ")"],
+      [t("econ.t.enWater"), eur(ec.totals.energyAndWaterEur) + " (" + pct(ec.totals.energyAndWaterEur / Math.max(1, ec.totals.grandTotalEur)) + ")"],
+      [t("econ.t.food"), eur(ec.food.totalEur) + " (" + pct(ec.food.totalEur / Math.max(1, ec.totals.grandTotalEur)) + ")"],
+      [t("econ.t.nonHousing"), eur(ec.totals.nonHousingEur)],
+      [t("econ.t.grand"), eur(ec.totals.grandTotalEur)],
+      [t("econ.t.perRes"), eur(ec.totals.perResidentYear)],
+      [t("econ.t.perFlat"), eur(ec.totals.perFlatMonth)],
+      [t("econ.t.perM2"), eur(ec.totals.perM2Month, 2) + NB + "/m² (" + eur(ec.totals.nonHousingPerM2Month, 2) + ")"],
+    ])));
+
+    host.appendChild(section(t("econ.s.housing"), rows([
+      [t("econ.h.area"), nf(ec.livingArea) + NB + "m² (" + nf(ec.flats) + " " + t("econ.h.flats") + ")"],
+      [t("econ.h.rentRate"), eur(ec.housing.rentPerM2Month, 2) + NB + "/m²"],
+      [t("econ.h.coldYear"), eur(ec.housing.coldRentYear)],
+      ...(ec.housing.allInPremiumYear > 0 ? [[t("econ.h.allInPrem"), "+" + eur(ec.housing.allInPremiumYear)] as [string, string]] : []),
+      [t("econ.h.asset"), eurK(ec.housing.assetValueMultiplier) + " (" + nf(ecfg.rentMultiplier, 1) + "×)"],
+      [t("econ.h.build"), eurK(ec.housing.buildCostRough)],
+      [t("econ.h.farmLand"), eurK(ec.housing.farmLandValue)],
+      [t("econ.h.buildLand"), eurK(ec.housing.buildLandValue)],
+    ])));
+
+    host.appendChild(section(t("econ.s.capex"), rows([
+      [t("econ.c.pv"), eurK(ec.capex.pvEur) + " (" + nf(ec.capex.pvKwp, 0) + NB + "kWp)"],
+      [t("econ.c.store"), eurK(ec.capex.storeEur)],
+      [t("econ.c.tubes"), eurK(ec.capex.tubesEur)],
+      [t("econ.c.cistern"), eurK(ec.capex.cisternEur)],
+      [t("econ.c.total"), eurK(ec.capex.totalEur)],
+      [t("econ.c.payback"), ec.capex.simplePaybackYears != null ? nf(ec.capex.simplePaybackYears, 1) + NB + t("econ.c.years") : "—"],
+    ])));
+  }
+
+  function renderEconRight(ec: EconResult, host: HTMLElement): void {
+    host.replaceChildren();
+    host.appendChild(el("h2", "energy-col-title", t("econ.col.right")));
+
+    host.appendChild(section(t("econ.s.energy"), rows([
+      [t("econ.e.gridAvoided"), eur(ec.energy.gridAvoidedEur)],
+      [t("econ.e.feedIn"), eur(ec.energy.feedInEur)],
+      [t("econ.e.refHeat"), eur(ec.energy.refHeatingEur)],
+      [t("econ.e.earthTube"), eur(ec.energy.earthTubeEur)],
+      [t("econ.e.gridImport"), "−" + eur(ec.energy.towerGridImportEur)],
+      [t("econ.e.net"), eur(ec.energy.netBenefitEur)],
+      [t("econ.e.importFlat"), eur(ec.energy.gridImportPerFlatMonth, 0) + NB + "/mo"],
+      [t("econ.e.netM2"), eur(ec.energy.netEnergyCostM2Month, 2) + NB + "/m²·mo"],
+      [t("econ.e.leukefeld"), t("econ.e.leukefeldVal")],
+    ])));
+
+    host.appendChild(section(t("econ.s.water"), rows([
+      [t("econ.w.dom"), eur(ec.water.domesticSavedEur)],
+      [t("econ.w.irr"), eur(ec.water.irrigationSavedEur)],
+      [t("econ.w.total"), eur(ec.water.totalEur)],
+    ])));
+
+    host.appendChild(section(t("econ.s.food"), rows([
+      [t("econ.fd.eaten"), eur(ec.food.eatenValueEur)],
+      [t("econ.fd.surplus"), eur(ec.food.surplusSaleEur)],
+      [t("econ.fd.total"), eur(ec.food.totalEur)],
+      [t("econ.fd.wholesale"), eur(ec.food.wholesaleTotalEur)],
+    ])));
+
+    const how = el("details", "energy-how-details");
+    how.appendChild(el("summary", undefined, t("energy.s.how")));
+    const body = el("div", "energy-how");
+    for (const k of ["econ.how.energy", "econ.how.water", "econ.how.food", "econ.how.housing", "econ.how.capex"] as const) {
+      const para = el("p"); para.innerHTML = t(k); body.appendChild(para);
+    }
+    how.appendChild(body);
+    host.appendChild(how);
+  }
+
   return {
     open() {
       if (!built) build();
+      if (new URLSearchParams(location.search).get("view") === "economics" && view !== "econ") viewEconBtn.click();
       root.hidden = false;
       root.setAttribute("aria-hidden", "false");
       renderAll();
