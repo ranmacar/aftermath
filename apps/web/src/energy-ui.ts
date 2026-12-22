@@ -7,6 +7,7 @@ import { CITIES, DEFAULTS, DESIGN, LEVELS, pickLevel, simulate, type Config, typ
 import { createEnergyScene, type EnergySceneHandle } from "./energy-scene";
 import { FARM_DEFAULTS, FARM_DESIGN, simulateFarm, syncTubesWithLayout, type FarmConfig, type FarmLayout, type FarmResult } from "./farm-model";
 import { ECON_DEFAULTS, simulateEconomics, type EconConfig, type EconResult } from "./econ-model";
+import { COMPARE_DEFAULTS, simulateCompare, type CompareConfig, type CompareResult, type ScenarioSummary } from "./compare-model";
 import { getLang, t, type Key } from "./i18n";
 import { mountLangSwitch } from "./i18n-dom";
 
@@ -32,6 +33,7 @@ const TOWER_GROUPS: { title: Key; fields: Field<Config>[] }[] = [
     { k: "doorGlass", label: "energy.f.doorGlass", kind: "num", step: 10, min: 0, max: 100, scale: 100, tag: "assumption" },
     { k: "atriumGlassH", label: "energy.f.atriumGlassH", kind: "num", step: 0.5, min: 0, max: 15, tag: "assumption" },
     { k: "atriumFactor", label: "energy.f.atriumFactor", kind: "num", step: 10, min: 0, max: 100, scale: 100, tag: "assumption" },
+    { k: "groundCommShare", label: "energy.f.groundComm", kind: "num", step: 5, min: 0, max: 100, scale: 100, tag: "assumption" },
   ] },
   { title: "energy.g.envelope", fields: [
     { k: "uWall", label: "energy.f.uWall", kind: "num", step: 0.01, min: 0.05, max: 3, tag: "assumption" },
@@ -51,6 +53,8 @@ const TOWER_GROUPS: { title: Key; fields: Field<Config>[] }[] = [
     { k: "gainPerson", label: "energy.f.gainPerson", kind: "num", step: 5, min: 0, max: 150, tag: "assumption" },
     { k: "elecPerson", label: "energy.f.elecPerson", kind: "num", step: 50, min: 0, max: 5000, tag: "assumption" },
     { k: "sharedPerM2", label: "energy.f.sharedPerM2", kind: "num", step: 0.5, min: 0, max: 30, tag: "assumption" },
+    { k: "commElecPerM2", label: "energy.f.commElec", kind: "num", step: 5, min: 0, max: 100, tag: "assumption" },
+    { k: "commonElecPerM2", label: "energy.f.commonElec", kind: "num", step: 2, min: 0, max: 50, tag: "assumption" },
     { k: "dhwLitres", label: "energy.f.dhwLitres", kind: "num", step: 5, min: 0, max: 100, tag: "assumption" },
   ] },
   { title: "energy.g.systems", fields: [
@@ -126,10 +130,13 @@ const ECON_GROUPS: { title: Key; fields: Field<EconConfig>[] }[] = [
   ] },
   { title: "econ.g.housing", fields: [
     { k: "livingShare", label: "econ.f.livingShare", kind: "num", step: 2, min: 50, max: 95, scale: 100, tag: "assumption" },
+    { k: "flatsPerFloor", label: "econ.f.flatsPerFloor", kind: "num", step: 1, min: 1, max: 12, tag: "assumption" },
     { k: "coldRentM2", label: "econ.f.coldRent", kind: "num", step: 0.5, min: 4, max: 40, tag: "assumption" },
+    { k: "commRentM2", label: "econ.f.commRent", kind: "num", step: 0.5, min: 4, max: 60, tag: "assumption" },
     { k: "allInRentMode", label: "econ.f.allInMode", kind: "bool", tag: "assumption" },
     { k: "allInPremiumM2", label: "econ.f.allInPrem", kind: "num", step: 0.25, min: 0, max: 6, tag: "assumption" },
     { k: "rentMultiplier", label: "econ.f.multiplier", kind: "num", step: 0.5, min: 8, max: 40, tag: "assumption" },
+    { k: "commMultiplier", label: "econ.f.commMult", kind: "num", step: 0.5, min: 8, max: 35, tag: "assumption" },
     { k: "buildCostM2", label: "econ.f.buildCost", kind: "num", step: 250, min: 1000, max: 8000, tag: "assumption" },
     { k: "farmLandM2", label: "econ.f.farmLand", kind: "num", step: 0.1, min: 0.2, max: 20, tag: "assumption" },
     { k: "buildLandM2", label: "econ.f.buildLand", kind: "num", step: 25, min: 10, max: 2000, tag: "assumption" },
@@ -141,6 +148,25 @@ const ECON_GROUPS: { title: Key; fields: Field<EconConfig>[] }[] = [
     { k: "capexCisternM3", label: "econ.f.capexCistern", kind: "num", step: 50, min: 50, max: 1500, tag: "assumption" },
   ] },
 ];
+
+const CMP_GROUPS: { title: Key; fields: Field<CompareConfig>[] }[] = [
+  { title: "cmp.g.arable", fields: [
+    { k: "arableYieldTHa", label: "cmp.f.yield", kind: "num", step: 0.5, min: 2, max: 12, tag: "assumption" },
+    { k: "arablePriceT", label: "cmp.f.price", kind: "num", step: 10, min: 80, max: 600, tag: "assumption" },
+    { k: "arableCapHa", label: "cmp.f.cap", kind: "num", step: 5, min: 0, max: 400, tag: "assumption" },
+    { k: "arableCostHa", label: "cmp.f.cost", kind: "num", step: 50, min: 300, max: 2500, tag: "assumption" },
+    { k: "arableNHa", label: "cmp.f.n", kind: "num", step: 10, min: 0, max: 250, tag: "assumption" },
+    { k: "arableGhgHa", label: "cmp.f.ghg", kind: "num", step: 0.2, min: 0.5, max: 8, tag: "assumption" },
+  ] },
+  { title: "cmp.g.suburb", fields: [
+    { k: "suburbUnitsHa", label: "cmp.f.units", kind: "num", step: 1, min: 6, max: 40, tag: "assumption" },
+    { k: "suburbResPerUnit", label: "cmp.f.resUnit", kind: "num", step: 0.1, min: 1.2, max: 4.5, tag: "assumption" },
+    { k: "suburbM2PerUnit", label: "cmp.f.m2Unit", kind: "num", step: 10, min: 70, max: 220, tag: "assumption" },
+    { k: "suburbSealedShare", label: "cmp.f.sealed", kind: "num", step: 5, min: 20, max: 80, scale: 100, tag: "assumption" },
+    { k: "suburbHeatM2", label: "cmp.f.heatM2", kind: "num", step: 5, min: 25, max: 160, tag: "assumption" },
+  ] },
+];
+
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const n = document.createElement(tag);
@@ -163,13 +189,16 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
   const cfg: Config = { ...DEFAULTS };
   const fcfg: FarmConfig = { ...FARM_DEFAULTS };
   const ecfg: EconConfig = { ...ECON_DEFAULTS };
-  let view: "phys" | "econ" = "phys";
+  const ccfg: CompareConfig = { ...COMPARE_DEFAULTS };
+  let view: "phys" | "econ" | "cmp" = "phys";
   let built = false;
   const inputs = new Map<keyof Config, HTMLInputElement>();
   const finputs = new Map<keyof FarmConfig, HTMLInputElement>();
   const einputs = new Map<keyof EconConfig, HTMLInputElement>();
+  const cinputs = new Map<keyof CompareConfig, HTMLInputElement>();
   let viewPhysBtn: HTMLButtonElement;
   let viewEconBtn: HTMLButtonElement;
+  let viewCmpBtn: HTMLButtonElement;
   let colEnergy: HTMLElement;
   let colFarm: HTMLElement;
   let viewCaption: HTMLElement;
@@ -197,15 +226,19 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     viewPhysBtn.type = "button"; viewPhysBtn.setAttribute("role", "tab");
     viewEconBtn = el("button", "energy-tab", t("econ.view.econ"));
     viewEconBtn.type = "button"; viewEconBtn.setAttribute("role", "tab");
-    const setView = (next: "phys" | "econ") => {
+    viewCmpBtn = el("button", "energy-tab", t("cmp.view"));
+    viewCmpBtn.type = "button"; viewCmpBtn.setAttribute("role", "tab");
+    const setView = (next: "phys" | "econ" | "cmp") => {
       view = next;
       viewPhysBtn.classList.toggle("is-on", view === "phys");
       viewEconBtn.classList.toggle("is-on", view === "econ");
+      viewCmpBtn.classList.toggle("is-on", view === "cmp");
       renderAll();
     };
     viewPhysBtn.addEventListener("click", () => setView("phys"));
     viewEconBtn.addEventListener("click", () => setView("econ"));
-    switchBar.append(viewPhysBtn, viewEconBtn);
+    viewCmpBtn.addEventListener("click", () => setView("cmp"));
+    switchBar.append(viewPhysBtn, viewEconBtn, viewCmpBtn);
     header.appendChild(switchBar);
 
     // Quick controls bar (always reachable: location, layout, floors, residents, sliders).
@@ -308,6 +341,12 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
       for (const f of g.fields) box.appendChild(fieldEl(ecfg, einputs, f));
       menuGrid.appendChild(box);
     }
+    for (const g of CMP_GROUPS) {
+      const box = el("fieldset", "energy-group");
+      box.appendChild(el("legend", undefined, t(g.title)));
+      for (const f of g.fields) box.appendChild(fieldEl(ccfg, cinputs, f));
+      menuGrid.appendChild(box);
+    }
     menu.appendChild(menuGrid);
 
     const reset = el("button", "energy-reset", t("energy.reset"));
@@ -316,6 +355,7 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
       Object.assign(cfg, DEFAULTS);
       Object.assign(fcfg, FARM_DEFAULTS);
       Object.assign(ecfg, ECON_DEFAULTS);
+      Object.assign(ccfg, COMPARE_DEFAULTS);
       citySel.value = cfg.city; lvl.value = cfg.level; layoutSel.value = fcfg.layout;
       diamRange.value = String(fcfg.bedDiameter);
       forestRange.value = String(Math.round(fcfg.forestShare * 100));
@@ -323,6 +363,7 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
       for (const [k, inp] of inputs) syncInput(cfg, k, inp);
       for (const [k, inp] of finputs) syncInput(fcfg, k, inp);
       for (const [k, inp] of einputs) syncInput(ecfg, k, inp);
+      for (const [k, inp] of cinputs) syncInput(ccfg, k, inp);
       run();
     });
     menu.appendChild(reset);
@@ -409,10 +450,15 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     if (view === "phys") {
       renderTower(tower, colEnergy);
       renderFarm(farm, colFarm);
-    } else {
+    } else if (view === "econ") {
       const ec = simulateEconomics(effCfg, fcfg, ecfg, tower, farm);
       renderEconLeft(ec, colEnergy);
       renderEconRight(ec, colFarm);
+    } else {
+      const ec = simulateEconomics(effCfg, fcfg, ecfg, tower, farm);
+      const cm = simulateCompare(effCfg, fcfg, ecfg, ccfg, tower, farm, ec);
+      renderCompareLeft(cm, colEnergy);
+      renderCompareRight(cm, colFarm);
     }
     sceneHandle?.update(effCfg, fcfg, farm.geo);
   }
@@ -541,6 +587,7 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     host.appendChild(section(t("energy.s.envelope"), rows([
       [t("energy.e.diam"), nf(DESIGN.wallDiameter) + NB + "m · " + nf(cfg.floors) + " × " + nf(DESIGN.floorH, 1) + NB + "m"],
       [t("energy.e.area"), nf(e.heatedArea) + NB + "m² (" + nf(e.floorArea) + NB + "m² × " + nf(cfg.floors) + ")"],
+      [t("energy.e.floorUse"), nf(e.resGfa) + " / " + nf(e.commGfa) + " / " + nf(e.commonTotalGfa) + NB + "m²"],
       [t("energy.e.facade"), nf(e.facadeGross) + NB + "m²"],
       [t("energy.e.orient"), nf(e.perOrientation) + NB + "m²"],
       [t("energy.e.glazing"), nf(e.glazing) + NB + "m² (" + pct(e.glazingRatio) + ")"],
@@ -676,11 +723,14 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     ])));
 
     host.appendChild(section(t("econ.s.housing"), rows([
-      [t("econ.h.area"), nf(ec.livingArea) + NB + "m² (" + nf(ec.flats) + " " + t("econ.h.flats") + ")"],
+      [t("econ.h.area"), nf(ec.resLivingArea) + NB + "m² (" + nf(ec.flats) + " " + t("econ.h.flats") + ")"],
+      [t("econ.h.commArea"), nf(ec.commArea) + NB + "m² (" + eur(ecfg.commRentM2, 2) + "/m²)"],
+      [t("econ.h.commonArea"), nf(ec.commonArea) + NB + "m² (€0)"],
       [t("econ.h.rentRate"), eur(ec.housing.rentPerM2Month, 2) + NB + "/m²"],
-      [t("econ.h.coldYear"), eur(ec.housing.coldRentYear)],
+      [t("econ.h.coldYear"), eur(ec.housing.resColdRentYear)],
+      [t("econ.h.commYear"), eur(ec.housing.commRentYear)],
       ...(ec.housing.allInPremiumYear > 0 ? [[t("econ.h.allInPrem"), "+" + eur(ec.housing.allInPremiumYear)] as [string, string]] : []),
-      [t("econ.h.asset"), eurK(ec.housing.assetValueMultiplier) + " (" + nf(ecfg.rentMultiplier, 1) + "×)"],
+      [t("econ.h.asset"), eurK(ec.housing.assetValueMultiplier) + " (" + nf(ecfg.rentMultiplier, 1) + "× / " + nf(ecfg.commMultiplier, 1) + "×)"],
       [t("econ.h.build"), eurK(ec.housing.buildCostRough)],
       [t("econ.h.farmLand"), eurK(ec.housing.farmLandValue)],
       [t("econ.h.buildLand"), eurK(ec.housing.buildLandValue)],
@@ -735,10 +785,117 @@ export function attachEnergy(opts: { onClose: () => void }): { open: () => void;
     host.appendChild(how);
   }
 
+
+  function cmpBarGroup(title: string, items: { label: string; value: number; text: string; tone: string }[]): HTMLElement {
+    const wrap = el("div", "cmp-bars");
+    wrap.appendChild(el("div", "cmp-bars-title", title));
+    const maxAbs = Math.max(1e-6, ...items.map((x) => Math.abs(x.value)));
+    for (const it of items) {
+      const row = el("div", "cmp-bar-row");
+      const head = el("div", "cmp-bar-head");
+      head.append(el("span", undefined, it.label), el("strong", undefined, it.text));
+      const track = el("div", "cmp-bar-track");
+      const fill = el("div", "cmp-bar-fill is-" + it.tone);
+      fill.style.width = Math.max(3, Math.round((Math.abs(it.value) / maxAbs) * 100)) + "%";
+      track.appendChild(fill);
+      row.append(head, track);
+      wrap.appendChild(row);
+    }
+    return wrap;
+  }
+
+  function scenarioName(id: ScenarioSummary["id"]): string {
+    return t(id === "arbolis" ? "cmp.s.arbolis" : id === "arable" ? "cmp.s.arable" : "cmp.s.suburb");
+  }
+
+  function renderCompareLeft(cm: CompareResult, host: HTMLElement): void {
+    host.innerHTML = "";
+    host.appendChild(el("h2", "energy-col-title", t("cmp.col.left")));
+    host.appendChild(el("p", "energy-note", t("cmp.plotNote", {
+      ha: nf(cm.siteHa, 2),
+      m2: nf(cm.siteAreaM2),
+    })));
+
+    const list = [cm.arbolis, cm.arable, cm.suburb];
+    const barsWrap = el("div", "energy-sec");
+    barsWrap.appendChild(el("h3", undefined, t("cmp.s.bars")));
+    barsWrap.appendChild(cmpBarGroup(t("cmp.m.upfront"), list.map((s) => ({
+      label: scenarioName(s.id), value: s.upfrontCostEur, text: eurK(s.upfrontCostEur), tone: s.id,
+    }))));
+    barsWrap.appendChild(cmpBarGroup(t("cmp.m.netYear"), list.map((s) => ({
+      label: scenarioName(s.id), value: s.netYearlyEur, text: eur(s.netYearlyEur) + "/yr", tone: s.id,
+    }))));
+    barsWrap.appendChild(cmpBarGroup(t("cmp.m.sealed"), list.map((s) => ({
+      label: scenarioName(s.id), value: s.sealedPct, text: pct(s.sealedPct), tone: s.id,
+    }))));
+    host.appendChild(barsWrap);
+
+    for (const s of list) {
+      const card = el("section", "energy-sec cmp-card is-" + s.id);
+      card.appendChild(el("h3", undefined, scenarioName(s.id)));
+      card.appendChild(el("p", "energy-note", t(
+        s.id === "arbolis" ? "cmp.desc.arbolis" : s.id === "arable" ? "cmp.desc.arable" : "cmp.desc.suburb"
+      )));
+      card.appendChild(rows([
+        [t("cmp.m.people"), nf(s.peopleHoused)],
+        [t("cmp.m.upfront"), eurK(s.upfrontCostEur)],
+        [t("cmp.m.revYear"), eur(s.yearlyRevenueEur)],
+        [t("cmp.m.runYear"), "−" + eur(s.yearlyRunningCostEur)],
+        [t("cmp.m.netYear"), eur(s.netYearlyEur)],
+      ]));
+      host.appendChild(card);
+    }
+  }
+
+  function renderCompareRight(cm: CompareResult, host: HTMLElement): void {
+    host.innerHTML = "";
+    host.appendChild(el("h2", "energy-col-title", t("cmp.col.right")));
+    const list = [cm.arbolis, cm.arable, cm.suburb];
+    const fmtSigned = (v: number, unit: string, d = 1) => (v > 0 ? "+" : v < 0 ? "−" : "") + nf(Math.abs(v), d) + NB + unit;
+
+    for (const s of list) {
+      const card = el("section", "energy-sec cmp-card is-" + s.id);
+      card.appendChild(el("h3", undefined, scenarioName(s.id)));
+      const foodVal = s.foodTonnes > 0
+        ? nf(s.foodTonnes, 1) + NB + "t (" + nf(s.peopleFedKcal, 0) + NB + t("cmp.m.pplKcal") + ")"
+        : "0" + NB + "t";
+      const ecoRows: [string, string][] = [
+        [t("cmp.m.food"), foodVal],
+        [t("cmp.m.energy"), fmtSigned(s.netEnergyMWh, "MWh/yr", 1)],
+        [t("cmp.m.sealedGreen"), pct(s.sealedPct) + " / " + pct(s.greenPct)],
+        [t("cmp.m.rain"), pct(s.rainKeptPct) + " / " + pct(1 - s.rainKeptPct)],
+        [t("cmp.m.opCo2"), fmtSigned(s.opCo2Tonnes, "t" + NB + "CO₂/yr", 1)],
+        [t("cmp.m.embCo2"), s.embodiedCo2YrTonnes > 0 ? "~" + nf(s.embodiedCo2YrTonnes, 1) + NB + "t" + NB + "CO₂/yr" : "0" + NB + "t/yr"],
+      ];
+      if (s.id === "arable") {
+        ecoRows.push([t("cmp.m.synthN"), nf(s.synthNKg, 0) + NB + "kg" + NB + "N/yr"]);
+        ecoRows.push([t("cmp.m.bio"), t("cmp.bio.arable")]);
+      } else if (s.id === "suburb") {
+        ecoRows.push([t("cmp.m.bio"), t("cmp.bio.suburb")]);
+        ecoRows.push([t("cmp.m.cars"), t("cmp.cars.suburb")]);
+      } else {
+        ecoRows.push([t("cmp.m.bio"), t("cmp.bio.arbolis")]);
+      }
+      card.appendChild(rows(ecoRows));
+      host.appendChild(card);
+    }
+
+    const how = el("details", "energy-how-details");
+    how.appendChild(el("summary", undefined, t("energy.s.how")));
+    const body = el("div", "energy-how");
+    for (const k of ["cmp.how.arable", "cmp.how.suburb", "cmp.how.co2"] as const) {
+      const para = el("p"); para.innerHTML = t(k); body.appendChild(para);
+    }
+    how.appendChild(body);
+    host.appendChild(how);
+  }
+
   return {
     open() {
       if (!built) build();
-      if (new URLSearchParams(location.search).get("view") === "economics" && view !== "econ") viewEconBtn.click();
+      const vParam = new URLSearchParams(location.search).get("view");
+      if (vParam === "economics" && view !== "econ") viewEconBtn.click();
+      else if (vParam === "compare" && view !== "cmp") viewCmpBtn.click();
       root.hidden = false;
       root.setAttribute("aria-hidden", "false");
       renderAll();

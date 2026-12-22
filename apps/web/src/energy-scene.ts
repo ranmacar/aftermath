@@ -102,6 +102,7 @@ export function createEnergyScene(canvas: HTMLCanvasElement): EnergySceneHandle 
   const mTree = mat("e-tree", 0.18, 0.36, 0.16);
   const mTrunk = mat("e-trunk", 0.32, 0.24, 0.16);
   const mWall = mat("e-wall", 0.80, 0.78, 0.72);
+  const mGround = mat("e-ground", 0.64, 0.56, 0.44);
   const mSlab = mat("e-slab", 0.58, 0.58, 0.55);
   const mGlass = mat("e-glass", 0.55, 0.78, 0.88, 0.48);
   const mSolar = mat("e-solar", 0.12, 0.18, 0.28);
@@ -139,8 +140,14 @@ export function createEnergyScene(canvas: HTMLCanvasElement): EnergySceneHandle 
     // 2. Tower (heated drum, floor balcony slabs, atrium glass, 35° pitched solar disc)
     const floors = Math.max(1, Math.round(cfg.floors));
     const towerH = floors * DESIGN.floorH;
-    const drum = MeshBuilder.CreateCylinder("tower-drum", { diameter: DESIGN.wallDiameter, height: towerH, tessellation: 24 }, scene);
-    drum.position.y = towerH / 2; drum.material = mWall; drum.parent = root;
+    const gfH = Math.min(towerH, DESIGN.floorH);
+    const gf = MeshBuilder.CreateCylinder("tower-ground", { diameter: DESIGN.wallDiameter, height: gfH, tessellation: 24 }, scene);
+    gf.position.y = gfH / 2; gf.material = mGround; gf.parent = root;
+    if (towerH > DESIGN.floorH) {
+      const upperH = towerH - DESIGN.floorH;
+      const drum = MeshBuilder.CreateCylinder("tower-drum", { diameter: DESIGN.wallDiameter, height: upperH, tessellation: 24 }, scene);
+      drum.position.y = DESIGN.floorH + upperH / 2; drum.material = mWall; drum.parent = root;
+    }
 
     for (let i = 0; i <= floors; i++) {
       const slab = MeshBuilder.CreateCylinder("slab-" + i, { diameter: DESIGN.outerDiameter, height: 0.28, tessellation: 24 }, scene);

@@ -1,6 +1,6 @@
 /**
  * Rough yearly economics (€) for one Aftermath tower and its integrated farm:
- * housing rent & asset value, energy savings & feed-in, water savings, food value, and rough capex payback.
+ * residential & commercial rent, common space, asset/land value, energy, water, food, and rough capex payback.
  * Pure maths, no DOM, no Babylon (node tests it).
  *
  * All prices are editable assumptions. Default 2025/2026 Berlin/Germany benchmarks are cited in the UI.
@@ -30,17 +30,23 @@ export type EconConfig = {
   priceVeg: number;
   priceLegume: number;
   priceForest: number;
-  /** Living area share of gross floor area (0–1, rough assumption; 0.78 ≈ walls/core/circulation ~22 %). */
+  /** Net usable area share of GFA (0–1, rough assumption; 0.78 ≈ walls/core/circulation ~22 %). */
   livingShare: number;
-  /** Cold rent (€/m²·month). Default: €15.00/m² (IBB Wohnungsmarktbericht 2025 Berlin asking rent €15.78). */
+  /** Number of flats per residential floor (floors 2..N). Default 4 (24 flats for 30 residents on 6 res floors). */
+  flatsPerFloor: number;
+  /** Residential cold rent (€/m²·month). Default: €15.00/m² (IBB Wohnungsmarktbericht 2025 Berlin asking rent €15.78). */
   coldRentM2: number;
-  /** Enable Leukefeld-style all-inclusive energy flat-rate rent premium. */
+  /** Ground-floor commercial rent (€/m²·month). Default: €18.00/m² (IVD Berlin-Brandenburg 2026/2027 neighbourhood retail/studio). */
+  commRentM2: number;
+  /** Enable Leukefeld-style all-inclusive energy flat-rate rent premium on residential flats. */
   allInRentMode: boolean;
-  /** Flat-rate energy premium on top of cold rent (€/m²·month, assumption). */
+  /** Flat-rate energy premium on top of residential cold rent (€/m²·month, assumption). */
   allInPremiumM2: number;
-  /** Gross rental multiplier (Kaufpreisfaktor). Default: 20.7× (BBI Berlin multi-family report, Nov 2026). */
+  /** Residential gross rental multiplier (Kaufpreisfaktor). Default: 20.7× (BBI Berlin multi-family report, Nov 2026). */
   rentMultiplier: number;
-  /** Rough construction cost (€/m² living area, assumption). */
+  /** Commercial rental multiplier. Default: 18.2× (Gutachterausschuss Berlin Immobilienmarktbericht 2025/2026, S. 45). */
+  commMultiplier: number;
+  /** Rough construction cost (€/m² usable area, assumption). */
   buildCostM2: number;
   /** Farmland price (€/m²). Default: €1.35/m² (Amt für Statistik Berlin-Brandenburg 2025: €13,540/ha). */
   farmLandM2: number;
@@ -67,10 +73,13 @@ export const ECON_DEFAULTS: EconConfig = {
   priceLegume: 2.0,
   priceForest: 1.8,
   livingShare: 0.78,
+  flatsPerFloor: 4,
   coldRentM2: 15.0,
+  commRentM2: 18.0,
   allInRentMode: false,
   allInPremiumM2: 1.5,
   rentMultiplier: 20.7,
+  commMultiplier: 18.2,
   buildCostM2: 3000,
   farmLandM2: 1.35,
   buildLandM2: 150,
@@ -81,13 +90,20 @@ export const ECON_DEFAULTS: EconConfig = {
 };
 
 export type EconResult = {
-  livingArea: number;
+  resLivingArea: number;
+  commArea: number;
+  commonArea: number;
+  rentableArea: number;
+  resFloors: number;
   flats: number;
   housing: {
     rentPerM2Month: number;
-    coldRentYear: number;
+    resColdRentYear: number;
     allInPremiumYear: number;
+    commRentYear: number;
     totalRentYear: number;
+    resAssetValue: number;
+    commAssetValue: number;
     assetValueMultiplier: number;
     buildCostRough: number;
     farmLandValue: number;
@@ -101,9 +117,7 @@ export type EconResult = {
     towerGridImportEur: number;
     earthTubeEur: number;
     netBenefitEur: number;
-    /** Tower remaining grid import + net energy cost per m² living space per month (€/m²·mo). */
     netEnergyCostM2Month: number;
-    /** Remaining grid import per flat per month (€/flat·mo) — comparable to Leukefeld's ~€70/unit·mo. */
     gridImportPerFlatMonth: number;
   };
   water: {
@@ -140,48 +154,53 @@ export type EconResult = {
 };
 
 export function simulateEconomics(c: Config, _fc: FarmConfig, ec: EconConfig, tower: Result, farm: FarmResult): EconResult {
-  const livingArea = tower.env.heatedArea * Math.max(0.4, Math.min(1, ec.livingShare));
-  const flats = Math.max(1, Math.round(c.floors)); // Design: one family per floor
+  const eff = Math.max(0.4, Math.min(1, ec.livingShare));
+  const env = tower.env;
+  const resLivingArea = env.resGfa * eff;
+  const commArea = env.commGfa * eff;
+  const commonArea = env.commonTotalGfa * eff; // ground common + atrium (neither residential nor rentable)
+  const rentableArea = resLivingArea + commArea;
+  const resFloors = env.resFloors;
+  const flats = Math.max(1, resFloors * Math.max(1, Math.round(ec.flatsPerFloor)));
 
-  // 1. Housing & asset value
-  const coldRentYear = livingArea * ec.coldRentM2 * 12;
-  const allInPremiumYear = ec.allInRentMode ? livingArea * ec.allInPremiumM2 * 12 : 0;
-  const totalRentYear = coldRentYear + allInPremiumYear;
+  // 1. Housing, commercial & land value
+  const resColdRentYear = resLivingArea * ec.coldRentM2 * 12;
+  const allInPremiumYear = ec.allInRentMode ? resLivingArea * ec.allInPremiumM2 * 12 : 0;
+  const commRentYear = commArea * ec.commRentM2 * 12;
+  const totalRentYear = resColdRentYear + allInPremiumYear + commRentYear;
   const rentPerM2Month = ec.coldRentM2 + (ec.allInRentMode ? ec.allInPremiumM2 : 0);
-  const assetValueMultiplier = coldRentYear * ec.rentMultiplier;
-  const buildCostRough = livingArea * ec.buildCostM2;
+  const resAssetValue = resColdRentYear * ec.rentMultiplier;
+  const commAssetValue = commRentYear * ec.commMultiplier;
+  const assetValueMultiplier = resAssetValue + commAssetValue;
+  const buildCostRough = (rentableArea + commonArea) * ec.buildCostM2;
   const farmLandValue = farm.geo.siteArea * ec.farmLandM2;
   const buildLandValue = farm.geo.siteArea * ec.buildLandM2;
 
   // 2. Energy economics
-  // Self-consumed PV = total demand minus remaining grid import (includes battery shift).
   const selfConsumedKWh = Math.max(0, tower.year.demand - tower.year.imported);
   const gridAvoidedEur = selfConsumedKWh * ec.elecPrice;
   const feedInEur = tower.year.exported * ec.feedInPrice;
-  // Reference Berlin apartment building: refHeatPerM2 (e.g. 100 kWh/m²·a) + same DHW on gas (90 % boiler efficiency).
-  const refHeatKWh = (livingArea * ec.refHeatPerM2 + tower.year.dhw) / 0.9;
+  // Reference Berlin building: heated usable area (residential + ground floor) at refHeatPerM2 + same DHW on gas (90 % boiler).
+  const heatedUsable = env.heatedArea * eff;
+  const refHeatKWh = (heatedUsable * ec.refHeatPerM2 + tower.year.dhw) / 0.9;
   const refHeatingEur = refHeatKWh * ec.refHeatPrice;
   const towerGridImportEur = tower.year.imported * ec.elecPrice;
   const earthTubeEur = farm.tubes.towerElecSavedKWh * ec.elecPrice;
-  // Net yearly energy value vs a reference building:
-  // Reference pays (refHeatingEur + household/shared electricity at retail); tower pays only towerGridImportEur and earns feedInEur.
   const refBaseElecEur = tower.year.baseElec * ec.elecPrice;
   const netBenefitEur = refHeatingEur + refBaseElecEur - towerGridImportEur + feedInEur;
-  // Remaining net energy cost for residents (grid import minus feed-in, floored at 0 for cost/m² comparison)
   const netEnergyOutlay = towerGridImportEur - feedInEur;
-  const netEnergyCostM2Month = livingArea > 0 ? netEnergyOutlay / livingArea / 12 : 0;
+  const netEnergyCostM2Month = rentableArea > 0 ? netEnergyOutlay / rentableArea / 12 : 0;
   const gridImportPerFlatMonth = towerGridImportEur / flats / 12;
 
-  // 3. Water economics (domestic non-potable saves fresh + wastewater; irrigation saves fresh water only)
+  // 3. Water economics
   const domesticSavedEur = farm.water.domesticMainsSavedM3 * ec.waterCombinedPrice;
   const irrCoveredM3 = Math.max(0, farm.water.totalOffMainsM3 - farm.water.domesticMainsSavedM3);
   const irrigationSavedEur = irrCoveredM3 * ec.waterFreshPrice;
   const waterTotalEur = domesticSavedEur + irrigationSavedEur;
 
-  // 4. Food economics: resident consumption (avoided grocery spend) vs surplus sold at farm-gate/wholesale.
+  // 4. Food economics
   const fd = farm.food;
   const res = Math.max(1, c.residents);
-  // Rough annual per-resident demand caps (kg/person/yr): 70 kg staples, 110 kg veg, 20 kg legumes, 60 kg fruit/nuts
   const cap = (harvest: number, maxKg: number) => ({ eaten: Math.min(harvest, maxKg), surplus: Math.max(0, harvest - maxKg) });
   const s = cap(fd.stapleKg, res * 70);
   const v = cap(fd.vegKg, res * 110);
@@ -201,7 +220,7 @@ export function simulateEconomics(c: Config, _fc: FarmConfig, ec: EconConfig, to
   const nonHousingEur = energyAndWaterEur + foodTotalEur;
   const grandTotalEur = totalRentYear + nonHousingEur;
 
-  // 6. Rough capex & simple payback for energy + water systems
+  // 6. Rough capex & simple payback
   const pvKwp = (tower.pvRoofArea + tower.pvFacadeArea) * c.pvEff;
   const pvEur = pvKwp * ec.capexPvKwp;
   const storeEur = c.storeKWh * ec.capexStoreKwh;
@@ -211,10 +230,10 @@ export function simulateEconomics(c: Config, _fc: FarmConfig, ec: EconConfig, to
   const simplePaybackYears = energyAndWaterEur > 1 ? capexTotalEur / energyAndWaterEur : null;
 
   return {
-    livingArea, flats,
+    resLivingArea, commArea, commonArea, rentableArea, resFloors, flats,
     housing: {
-      rentPerM2Month, coldRentYear, allInPremiumYear, totalRentYear,
-      assetValueMultiplier, buildCostRough, farmLandValue, buildLandValue,
+      rentPerM2Month, resColdRentYear, allInPremiumYear, commRentYear, totalRentYear,
+      resAssetValue, commAssetValue, assetValueMultiplier, buildCostRough, farmLandValue, buildLandValue,
     },
     energy: {
       selfConsumedKWh, gridAvoidedEur, feedInEur, refHeatingEur, towerGridImportEur,
@@ -226,8 +245,8 @@ export function simulateEconomics(c: Config, _fc: FarmConfig, ec: EconConfig, to
       energyAndWaterEur, foodEur: foodTotalEur, housingEur: totalRentYear, nonHousingEur, grandTotalEur,
       perResidentYear: grandTotalEur / res,
       perFlatMonth: grandTotalEur / flats / 12,
-      perM2Month: livingArea > 0 ? grandTotalEur / livingArea / 12 : 0,
-      nonHousingPerM2Month: livingArea > 0 ? nonHousingEur / livingArea / 12 : 0,
+      perM2Month: rentableArea > 0 ? grandTotalEur / rentableArea / 12 : 0,
+      nonHousingPerM2Month: rentableArea > 0 ? nonHousingEur / rentableArea / 12 : 0,
     },
     capex: { pvKwp, pvEur, storeEur, tubesEur, cisternEur, totalEur: capexTotalEur, simplePaybackYears },
   };

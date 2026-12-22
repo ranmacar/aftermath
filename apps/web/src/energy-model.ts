@@ -80,6 +80,8 @@ export type Config = {
   heavyness: number; // thermal capacity, Wh/m²K of floor area
   tHeat: number; tCool: number;
   elecPerson: number; sharedPerM2: number; dhwLitres: number; gainPerson: number;
+  /** Ground floor commercial share (0–1); rest of ground floor + atrium is common space. */
+  groundCommShare: number; commElecPerM2: number; commonElecPerM2: number;
   roofPvShare: number; balustradeH: number; facadePvShare: number; pvEff: number;
   solarThermal: boolean; stArea: number; stEff: number;
   cop: number; copDhw: number; eer: number; coolToDhw: boolean;
@@ -98,6 +100,7 @@ export const DEFAULTS: Config = {
   gWin: 0.5, summerShade: 0.3,
   heavyness: 60, tHeat: 20, tCool: 26,
   elecPerson: 1000, sharedPerM2: 4, dhwLitres: 30, gainPerson: 70,
+  groundCommShare: 0.6, commElecPerM2: 25, commonElecPerM2: 10,
   roofPvShare: 0.8, balustradeH: 1.1, facadePvShare: 0.5, pvEff: 0.21,
   solarThermal: false, stArea: 40, stEff: 0.5,
   cop: 3.5, copDhw: 2.8, eer: 4, coolToDhw: true,
@@ -115,6 +118,7 @@ const rad = Math.PI / 180;
 
 export type Envelope = {
   floorArea: number; heatedArea: number; tfa: number; volume: number;
+  resFloors: number; resGfa: number; commGfa: number; groundCommonGfa: number; atriumFloorArea: number; commonTotalGfa: number;
   facadeGross: number; glazing: number; opaque: number; perOrientation: number;
   glazingRatio: number; atriumGlass: number; roofDisc: number; groundSlab: number;
   surface: number; sv: number;
@@ -128,6 +132,13 @@ export function envelope(c: Config): Envelope {
   const r = DESIGN.wallDiameter / 2;
   const floorArea = Math.PI * r * r;
   const heatedArea = floorArea * c.floors;
+  const resFloors = Math.max(0, Math.round(c.floors) - 1);
+  const resGfa = resFloors * floorArea;
+  const commShare = Math.max(0, Math.min(1, c.groundCommShare));
+  const commGfa = floorArea * commShare;
+  const groundCommonGfa = floorArea * (1 - commShare);
+  const atriumFloorArea = floorArea;
+  const commonTotalGfa = groundCommonGfa + atriumFloorArea;
   const tfa = heatedArea * 0.8; // treated floor area: walls, core and shafts take ~20 % (assumption)
   const volume = heatedArea * DESIGN.floorH;
   const facadeGross = 2 * Math.PI * r * DESIGN.floorH * c.floors;
@@ -148,7 +159,9 @@ export function envelope(c: Config): Envelope {
   const total = uaWall + uaWin + uaAtrium + uaFloor + bridges;
   const hVent = 0.34 * volume * (c.ventAch * (1 - c.hrv) + c.leak);
   return {
-    floorArea, heatedArea, tfa, volume, facadeGross, glazing, opaque, perOrientation: facadeGross / 4,
+    floorArea, heatedArea, tfa, volume,
+    resFloors, resGfa, commGfa, groundCommonGfa, atriumFloorArea, commonTotalGfa,
+    facadeGross, glazing, opaque, perOrientation: facadeGross / 4,
     glazingRatio: glazing / facadeGross, atriumGlass, roofDisc, groundSlab, surface,
     sv: (facadeGross + atriumGlass + floorArea + groundSlab) / volume,
     ua: { wall: uaWall, win: uaWin, atrium: uaAtrium, floor: uaFloor, bridges, total },
@@ -300,7 +313,9 @@ export function simulate(c: Config): Result {
   const roofArea = Math.max(0, env.roofDisc * c.roofPvShare - (c.solarThermal ? c.stArea : 0));
   const facadePv = 2 * Math.PI * (DESIGN.outerDiameter / 2) * c.balustradeH * c.floors * c.facadePvShare;
   const people = c.residents * c.gainPerson; // W
-  const baseW = (c.residents * c.elecPerson + env.heatedArea * c.sharedPerM2) * 1000 / 8760; // W average
+  const commEl = env.commGfa * 0.8 * c.commElecPerM2;
+  const commonEl = env.commonTotalGfa * 0.8 * c.commonElecPerM2;
+  const baseW = (c.residents * c.elecPerson + env.heatedArea * c.sharedPerM2 + commEl + commonEl) * 1000 / 8760; // W average
   const dhwW = (c.residents * c.dhwLitres * 45 * 1.163 * 1.3) / 24; // W average, 45 K rise, 30 % losses
   const months: MonthRow[] = [];
   const zero = (): MonthRow => ({ heat: 0, cool: 0, dhw: 0, solarHeat: 0, coolToDhw: 0, hpElec: 0, coolElec: 0, baseElec: 0, demand: 0, pv: 0, imported: 0, exported: 0, tMin: 99, tMax: -99 });

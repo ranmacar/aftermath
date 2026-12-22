@@ -864,3 +864,16 @@ textarea {
 .energy-tabs { display: flex; gap: 0.35rem; margin: 0.4rem 0 0.6rem; padding: 0.2rem; border-radius: 999px; background: #1b2116; width: fit-content; }
 .energy-tab { min-height: 36px; padding: 0 1rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 0.84rem; cursor: pointer; }
 .energy-tab.is-on { background: #2a3322; color: var(--ok); font-weight: 600; }
+
+.cmp-bars { margin-top: 8px; }
+.cmp-bars-title { font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+.cmp-bar-row { margin-bottom: 6px; }
+.cmp-bar-head { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 2px; }
+.cmp-bar-track { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.cmp-bar-fill { height: 100%; border-radius: 999px; }
+.cmp-bar-fill.is-arbolis { background: #6cc97e; }
+.cmp-bar-fill.is-arable { background: #d6a94e; }
+.cmp-bar-fill.is-suburb { background: #e06b5c; }
+.cmp-card.is-arbolis { border-left: 3px solid #6cc97e; }
+.cmp-card.is-arable { border-left: 3px solid #d6a94e; }
+.cmp-card.is-suburb { border-left: 3px solid #e06b5c; }
