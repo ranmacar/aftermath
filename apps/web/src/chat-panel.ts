@@ -7,6 +7,7 @@ import {
   postChat,
   type ChatLine,
 } from "@aftermath/net";
+import { t, type Key } from "./i18n";
 
 const session = createChatSession();
 
@@ -42,10 +43,10 @@ export function attachChat(): { close: () => void; isOpen: () => boolean } {
   try {
     relays = chatRelays(import.meta.env.VITE_SOIL_RELAYS);
   } catch (err) {
-    status.textContent = err instanceof Error ? err.message : "Relay list is unusable";
+    status.textContent = errText(err, "chat.badRelays");
   }
 
-  who.textContent = `you · ${chatLabel(session.pubkey)}`;
+  who.textContent = t("chat.youAre", { name: chatLabel(session.pubkey) });
   const room = document.getElementById("chat-room");
   if (room instanceof HTMLElement) room.textContent = roomLabel(relays);
 
@@ -59,7 +60,7 @@ export function attachChat(): { close: () => void; isOpen: () => boolean } {
     if (lines.length === 0) {
       const empty = document.createElement("li");
       empty.className = "chat-empty";
-      empty.textContent = "No messages yet.";
+      empty.textContent = t("chat.empty");
       log.append(empty);
       return;
     }
@@ -70,7 +71,7 @@ export function attachChat(): { close: () => void; isOpen: () => boolean } {
       if (line.pubkey === session.pubkey) item.dataset.mine = "true";
       const name = document.createElement("span");
       name.className = "chat-who";
-      name.textContent = line.pubkey === session.pubkey ? "you" : chatLabel(line.pubkey);
+      name.textContent = line.pubkey === session.pubkey ? t("chat.you") : chatLabel(line.pubkey);
       const text = document.createElement("span");
       text.className = "chat-text";
       text.textContent = line.text;
@@ -94,15 +95,15 @@ export function attachChat(): { close: () => void; isOpen: () => boolean } {
     stop();
     if (!next) return;
     if (relays.length === 0) return;
-    status.textContent = "Connecting…";
+    status.textContent = t("chat.connecting");
     stop = openChat(relays, add, (live) => {
       if (live.connected > 0) {
         status.textContent = live.failed.length > 0
-          ? `Live on ${live.connected}. ${live.failed.length} skipped.`
-          : "Live";
+          ? t("chat.liveSkipped", { connected: live.connected, skipped: live.failed.length })
+          : t("chat.live");
         return;
       }
-      if (live.failed.length > 0) status.textContent = "No relay answered.";
+      if (live.failed.length > 0) status.textContent = t("chat.noRelay");
     });
     input.focus();
   };
@@ -122,14 +123,14 @@ export function attachChat(): { close: () => void; isOpen: () => boolean } {
         const signed = session.sign(text);
         const result = await postChat(relays, signed);
         if (!result.posted) {
-          status.textContent = "Relays did not keep that message.";
+          status.textContent = t("chat.notKept");
           return;
         }
         input.value = "";
         const line = parseChat(signed);
         if (line) add(line);
       } catch (err) {
-        status.textContent = err instanceof Error ? err.message : "Relays did not keep that message.";
+        status.textContent = errText(err, "chat.notKept");
       } finally {
         sending = false;
         send.disabled = false;
@@ -159,8 +160,23 @@ export function attachChat(): { close: () => void; isOpen: () => boolean } {
   };
 }
 
+/** Errors thrown by @aftermath/net are English; show the known ones translated, anything else as the fallback. */
+const NET_ERRORS: [RegExp, Key][] = [
+  [/^relay URL is not a websocket URL/, "chat.errBadUrl"],
+  [/^chat needs a relay$/, "chat.errNoRelay"],
+  [/^chat message is empty$/, "chat.errEmpty"],
+  [/^chat message is too long$/, "chat.errTooLong"],
+];
+
+function errText(err: unknown, fallback: Key): string {
+  if (err instanceof Error) {
+    for (const [re, key] of NET_ERRORS) if (re.test(err.message)) return t(key);
+  }
+  return t(fallback);
+}
+
 function roomLabel(relays: string[]): string {
-  if (relays.length === 0) return "No relay";
+  if (relays.length === 0) return t("chat.room.none");
   const local = relays.every((url) => {
     try {
       return new URL(url).hostname === "127.0.0.1" || new URL(url).hostname === "localhost";
@@ -168,8 +184,8 @@ function roomLabel(relays: string[]): string {
       return false;
     }
   });
-  if (local) return "Local relay";
-  if (relays.length === 3 && relays.every((url) => url.startsWith("wss://"))) return "Public room";
+  if (local) return t("chat.room.local");
+  if (relays.length === 3 && relays.every((url) => url.startsWith("wss://"))) return t("chat.room.public");
   return relays.map((url) => {
     try {
       return new URL(url).host;

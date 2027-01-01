@@ -23,7 +23,10 @@ export type EventKind =
   | "trip-returned" | "bag-full" | "gate-built" | "floor-built" | "storm-warning" | "storm-start" | "storm-end"
   | "condition-low" | "food-out" | "collapse" | "work-done" | "rested" | "hazard" | "moved-in" | "soft-end" | "info"
   | "storm-choice";
-export type LoopEvent = { day: number; kind: EventKind; text: string; stops: boolean };
+/** Language-neutral twin of an event's English `text`: the UI looks `k` up in its own strings table and fills in `p`.
+ *  Resource lists travel as "food:3|wood:2" (see `encodeList`). Old saves have no `m`; the UI then shows `text`. */
+export type Msg = { k: string; p?: Record<string, string | number> };
+export type LoopEvent = { day: number; kind: EventKind; text: string; stops: boolean; m?: Msg };
 export type Card = "dog-charging" | "cnc-soon" | "move-in" | "soft-end";
 export type Run = {
   v: 1;
@@ -170,13 +173,13 @@ export function tripPreview(run: Run, hexId: string, days: number) {
 }
 
 // ---------- actions (only at home unless noted) ----------
-function push(run: Run, kind: EventKind, text: string, stops = true): LoopEvent { const e = { day: run.day, kind, text, stops }; run.log.push(e); if (run.log.length > 200) run.log.shift(); return e; }
+function push(run: Run, kind: EventKind, text: string, stops = true, m?: Msg): LoopEvent { const e: LoopEvent = { day: run.day, kind, text, stops, ...(m ? { m } : {}) }; run.log.push(e); if (run.log.length > 200) run.log.shift(); return e; }
 
 export function startTrip(prev: Run, hexId: string, days: number, keep: Res[] = ["scrap", "stone", "wood", "food"]): Run {
   const run = clone(prev); const hex = hexById(run, hexId);
   if (!hex || !atHome(run) || run.status !== "playing" || stormAt(run, run.day) || days < 1) return prev;
   run.activity = { kind: "trip", hexId, phase: "out", phaseEnd: run.day + travelDays(hex), forageDays: Math.floor(days), forageDone: 0, load: zero(), keep };
-  run.stats.tripCount++; push(run, "info", `Set out for the ${place(hex.type)} (${plural(days, "day")}).`, false);
+  run.stats.tripCount++; push(run, "info", `Set out for the ${place(hex.type)} (${plural(days, "day")}).`, false, { k: "setOut", p: { h: hex.type, n: days } });
   return run;
 }
 export function turnBack(prev: Run): Run {
@@ -184,7 +187,7 @@ export function turnBack(prev: Run): Run {
   const hex = hexById(run, a.hexId)!;
   const outLeft = a.phase === "out" ? a.phaseEnd - run.day : 0;
   a.phaseEnd = run.day + (a.phase === "out" ? travelDays(hex) - outLeft : travelDays(hex));
-  a.phase = "back"; run.stormPrompt = null; push(run, "info", "Turned back for home.", false); return run;
+  a.phase = "back"; run.stormPrompt = null; push(run, "info", "Turned back for home.", false, { k: "turnedBack" }); return run;
 }
 function payInto(run: Run, paid: Stock, need: Stock): Stock {
   const moved = zero();
@@ -192,6 +195,8 @@ function payInto(run: Run, paid: Stock, need: Stock): Stock {
   return moved;
 }
 const fmt = (s: Stock) => RESOURCES.filter((r) => s[r] > 0).map((r) => `${s[r]} ${r}`).join(", ");
+/** Language-neutral resource list for `Msg` params: "food:3|wood:2" (empty string for none). */
+const encodeList = (s: Stock) => RESOURCES.filter((r) => s[r] > 0).map((r) => `${r}:${s[r]}`).join("|");
 /** Deliver from the stockpile to the open pod gates (in order) or to the shelter. Works while away if queued. */
 export function deliver(prev: Run, target: "gate" | "shelter"): Run {
   const run = clone(prev);
@@ -200,7 +205,7 @@ export function deliver(prev: Run, target: "gate" | "shelter"): Run {
   if (target === "gate") {
     for (const s of run.stages) if (s.status === "open") { const m = payInto(run, s.paid, owed(s)); for (const r of RESOURCES) moved[r] += m[r]; }
   } else if (isDone(run, "solar") && !run.shelter.done) moved = payInto(run, run.shelter.paid, shelterOwed(run));
-  if (weightOf(moved) > 0) push(run, "info", `Delivered ${fmt(moved)} to the ${target === "gate" ? "pod" : "shelter"}.`, false);
+  if (weightOf(moved) > 0) push(run, "info", `Delivered ${fmt(moved)} to the ${target === "gate" ? "pod" : "shelter"}.`, false, { k: target === "gate" ? "deliveredGate" : "deliveredShelter", p: { list: encodeList(moved) } });
   tryStartBuilds(run);
   return run;
 }
@@ -209,7 +214,7 @@ export function chooseStorm(prev: Run, choice: "wait" | "back"): Run {
   if (!prev.stormPrompt) return prev;
   let run = clone(prev); run.stormPrompt = null;
   if (choice === "back" && run.activity.kind === "trip" && run.activity.phase !== "back") run = turnBack(run);
-  else push(run, "info", "You'll wait the storm out.", false);
+  else push(run, "info", "You'll wait the storm out.", false, { k: "waitStorm" });
   return run;
 }
 /** Condition you'd have when the coming storm ends if you wait it out (storm cost, plus hunger if food runs short). */
@@ -243,7 +248,7 @@ function tryStartBuilds(run: Run): void {
     if (s.id === "solar" && !run.solarHelped) continue;
     if (prevStage && prevStage.status !== "done") continue;
     s.status = "building"; s.doneAt = run.day + s.buildDays;
-    push(run, "info", `${STAGE_LABEL[s.id]}: building, ready on day ${fmtDay(s.doneAt)}.`, false);
+    push(run, "info", `${STAGE_LABEL[s.id]}: building, ready on day ${fmtDay(s.doneAt)}.`, false, { k: "stageBuilding", p: { s: s.id, d: s.doneAt } });
     const next = run.stages[i + 1];
     // pay one ahead: v1 floors only; v1.2 every gate (G2 while G1 builds, Floor 1 while G2 builds, ...)
     if (next && next.status === "locked" && (T.rules.payAheadAll || (next.id.startsWith("floor") && s.id.startsWith("floor")))) next.status = "open";
@@ -277,7 +282,7 @@ function collapse(run: Run, events: LoopEvent[]): void {
   run.activity = { kind: "out-cold", until: run.day + T.collapse.daysLost };
   run.condition = T.collapse.wakeCondition;
   run.stock.food += T.collapse.wakeFood;
-  events.push(push(run, "collapse", `You collapsed. Lost ${plural(T.collapse.daysLost, "day")} and half the load; you wake at home.`));
+  events.push(push(run, "collapse", `You collapsed. Lost ${plural(T.collapse.daysLost, "day")} and half the load; you wake at home.`, true, { k: "collapse", p: { n: T.collapse.daysLost } }));
 }
 
 /** One tick of simulated time. Returns events raised in it. */
@@ -301,16 +306,16 @@ export function tick(run: Run): LoopEvent[] {
         if (Math.abs(a.forageDone - Math.round(a.forageDone)) < EPS) {
           const full = addLoad(a, dayYield(run, hex, t0));
           hex.mult = Math.max(T.depletion.floor, hex.mult - T.depletion.perForageDay); hex.foragedAt = t1;
-          if (hex.type === "city") { const [v, ns] = rand(run.rng); run.rng = ns; if (v < T.cityHazard.chancePerDay) { run.condition += T.cityHazard.condition; ev.push(push(run, "hazard", "Collapsed stairwell at the city edge. You climb out bruised.", false)); } }
+          if (hex.type === "city") { const [v, ns] = rand(run.rng); run.rng = ns; if (v < T.cityHazard.chancePerDay) { run.condition += T.cityHazard.condition; ev.push(push(run, "hazard", "Collapsed stairwell at the city edge. You climb out bruised.", false, { k: "hazard" })); } }
           if (a.forageDone + EPS >= a.forageDays || full) {
-            if (full && a.forageDone + EPS < a.forageDays) ev.push(push(run, "bag-full", "Bag full, heading home.", false));
+            if (full && a.forageDone + EPS < a.forageDays) ev.push(push(run, "bag-full", "Bag full, heading home.", false, { k: "bagFull" }));
             a.phase = "back"; a.phaseEnd = t1 + travelDays(hex);
           }
         }
       }
     } else if (t1 + EPS >= a.phaseEnd) {
       if (a.phase === "out") { a.phase = "forage"; a.phaseEnd = Infinity; }
-      else { run.day = t1; const load = a.load; arriveHome(run, load); ev.push(push(run, "trip-returned", `Home with ${fmt(load) || "nothing"}.`)); }
+      else { run.day = t1; const load = a.load; arriveHome(run, load); ev.push(push(run, "trip-returned", `Home with ${fmt(load) || "nothing"}.`, true, { k: "tripReturned", p: { list: encodeList(load) } })); }
     }
   }
   // regrowth
@@ -320,27 +325,27 @@ export function tick(run: Run): LoopEvent[] {
   const b = run.activity;
   if ((b.kind === "work" || b.kind === "rest" || b.kind === "out-cold") && t1 + EPS >= b.until) {
     run.activity = { kind: "home" };
-    if (b.kind === "work" && b.task === "help") { run.solarHelped = true; ev.push(push(run, "work-done", "Solar array unfolded.")); }
-    if (b.kind === "work" && b.task === "shelter") { run.shelter.done = true; run.cards.push("cnc-soon"); ev.push(push(run, "work-done", "Rough shelter done. The container digs itself out: a first underground floor.")); }
-    if (b.kind === "rest") ev.push(push(run, "rested", "Rested."));
-    if (b.kind === "out-cold") ev.push(push(run, "info", "You come round at home.", false));
+    if (b.kind === "work" && b.task === "help") { run.solarHelped = true; ev.push(push(run, "work-done", "Solar array unfolded.", true, { k: "solarUnfolded" })); }
+    if (b.kind === "work" && b.task === "shelter") { run.shelter.done = true; run.cards.push("cnc-soon"); ev.push(push(run, "work-done", "Rough shelter done. The container digs itself out: a first underground floor.", true, { k: "shelterDone" })); }
+    if (b.kind === "rest") ev.push(push(run, "rested", "Rested.", true, { k: "rested" }));
+    if (b.kind === "out-cold") ev.push(push(run, "info", "You come round at home.", false, { k: "cameRound" }));
   }
   // food at each whole day
   if (Math.abs(t1 - Math.round(t1)) < EPS && run.activity.kind !== "out-cold") {
     const trip = run.activity.kind === "trip" ? run.activity : null;
     // Provisions come from the stockpile (packed when you leave); out there you eat from the bag after that.
-    if (run.stock.food >= C.eatPerDay) { run.stock.food -= C.eatPerDay; if (run.stock.food < C.eatPerDay) ev.push(push(run, "food-out", "No food left in the stockpile.")); }
+    if (run.stock.food >= C.eatPerDay) { run.stock.food -= C.eatPerDay; if (run.stock.food < C.eatPerDay) ev.push(push(run, "food-out", "No food left in the stockpile.", true, { k: "foodOut" })); }
     else if (trip && trip.load.food >= C.eatPerDay) trip.load.food -= C.eatPerDay;
     else run.condition += C.hungryPerDay;
   }
   run.condition = clamp(run.condition, 0, C.max);
-  if ((run.activity.kind === "home" || run.activity.kind === "rest") && condBefore < C.max && run.condition >= C.max && !storm) ev.push(push(run, "rested", "Fully rested."));
+  if ((run.activity.kind === "home" || run.activity.kind === "rest") && condBefore < C.max && run.condition >= C.max && !storm) ev.push(push(run, "rested", "Fully rested.", true, { k: "restedFull" }));
   // pod
   for (const s of run.stages) if (s.status === "building" && s.doneAt !== null && t1 + EPS >= s.doneAt) {
     s.status = "done";
-    if (s.id === "solar") { run.cards.push("dog-charging"); ev.push(push(run, "gate-built", "Solar is up. Power on.")); }
-    else if (s.id === "dig") ev.push(push(run, "gate-built", "The pit is dug and shored."));
-    else ev.push(push(run, "floor-built", `${STAGE_LABEL[s.id]} is built.`));
+    if (s.id === "solar") { run.cards.push("dog-charging"); ev.push(push(run, "gate-built", "Solar is up. Power on.", true, { k: "solarUp" })); }
+    else if (s.id === "dig") ev.push(push(run, "gate-built", "The pit is dug and shored.", true, { k: "pitDug" }));
+    else ev.push(push(run, "floor-built", `${STAGE_LABEL[s.id]} is built.`, true, { k: "stageBuilt", p: { s: s.id } }));
     const i = run.stages.indexOf(s); const next = run.stages[i + 1];
     if (next && next.status === "locked") next.status = "open";
   }
@@ -351,22 +356,22 @@ export function tick(run: Run): LoopEvent[] {
       const a2 = run.activity; const len = s.end - s.start;
       if (T.rules.stormChoice && a2.kind === "trip" && a2.phase !== "back") {
         run.stormPrompt = { ...s };
-        ev.push(push(run, "storm-choice", `The pod warns: ${stormIn()}, lasting ${plural(len, "day")}. Wait it out (${String(T.condition.stormOutdoorsPerDay).replace("-", "−")} Condition a day) or turn back?`));
-      } else ev.push(push(run, "storm-warning", `The pod warns: ${stormIn()}, lasting ${plural(len, "day")}.`));
+        ev.push(push(run, "storm-choice", `The pod warns: ${stormIn()}, lasting ${plural(len, "day")}. Wait it out (${String(T.condition.stormOutdoorsPerDay).replace("-", "−")} Condition a day) or turn back?`, true, { k: "stormChoice", p: { w: T.storms.warningDays, len, c: T.condition.stormOutdoorsPerDay } }));
+      } else ev.push(push(run, "storm-warning", `The pod warns: ${stormIn()}, lasting ${plural(len, "day")}.`, true, { k: "stormWarn", p: { w: T.storms.warningDays, len } }));
     }
-    if (t0 < s.start - EPS && t1 + EPS >= s.start) ev.push(push(run, "storm-start", "Storm. Outdoor foraging stops."));
+    if (t0 < s.start - EPS && t1 + EPS >= s.start) ev.push(push(run, "storm-start", "Storm. Outdoor foraging stops.", true, { k: "stormStart" }));
     if (t0 < s.end - EPS && t1 + EPS >= s.end) {
       run.stats.stormsSurvived++; run.scrapBoostUntil = s.end + T.afterStorm.scrapDays; run.foodPenaltyUntil = s.end + T.afterStorm.foodDays;
-      ev.push(push(run, "storm-end", "The storm passes. Debris is exposed in the ruins and the city: more scrap for a few days."));
+      ev.push(push(run, "storm-end", "The storm passes. Debris is exposed in the ruins and the city: more scrap for a few days.", true, { k: "stormEnd" }));
     }
   }
-  if (condBefore > C.lowWarning && run.condition <= C.lowWarning && run.condition > 0) ev.push(push(run, "condition-low", "Condition is low. Rest or eat."));
+  if (condBefore > C.lowWarning && run.condition <= C.lowWarning && run.condition > 0) ev.push(push(run, "condition-low", "Condition is low. Rest or eat.", true, { k: "condLow" }));
   if (run.condition <= EPS && run.activity.kind !== "out-cold") collapse(run, ev);
   // queued delivery fires when home
   if (atHome(run) && run.queuedDeliver) { const q = run.queuedDeliver; run.queuedDeliver = null; Object.assign(run, deliver(run, q)); }
   // end
-  if (floorsDone(run) >= T.gates.floor.count && run.status === "playing") { run.status = "moved-in"; run.cards.push("move-in"); ev.push(push(run, "moved-in", "All four floors are built. Time to move in.")); }
-  else if (run.day >= T.end.softEndDay && run.status === "playing") { run.status = "soft-end"; run.cards.push("soft-end"); ev.push(push(run, "soft-end", "The pod finished without you.")); }
+  if (floorsDone(run) >= T.gates.floor.count && run.status === "playing") { run.status = "moved-in"; run.cards.push("move-in"); ev.push(push(run, "moved-in", "All four floors are built. Time to move in.", true, { k: "movedIn" })); }
+  else if (run.day >= T.end.softEndDay && run.status === "playing") { run.status = "soft-end"; run.cards.push("soft-end"); ev.push(push(run, "soft-end", "The pod finished without you.", true, { k: "softEnd" })); }
   return ev;
 }
 
@@ -375,7 +380,7 @@ export function advance(prev: Run, maxDays = 30): { run: Run; events: LoopEvent[
   const run = clone(prev); const events: LoopEvent[] = []; const limit = run.day + maxDays;
   if (run.status !== "playing") return { run: prev, events };
   // An unanswered storm prompt defaults to waiting it out (the UI always asks first).
-  if (run.stormPrompt) { run.stormPrompt = null; push(run, "info", "You'll wait the storm out.", false); }
+  if (run.stormPrompt) { run.stormPrompt = null; push(run, "info", "You'll wait the storm out.", false, { k: "waitStorm" }); }
   while (run.day < limit - EPS && run.status === "playing") {
     const ev = tick(run); events.push(...ev);
     if (ev.some((e) => e.stops)) break;

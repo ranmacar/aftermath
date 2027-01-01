@@ -61,16 +61,17 @@ TILES_KEY='…ion token…' UNLOCK_PASSWORD='…' npm run encrypt-tiles-key
 
 `.github/workflows/pages.yml` deploys to the `gh-pages` branch:
 
-- push to `main` → https://ranmacar.github.io/aftermath/ (latest; version folders are kept)
-- push of a tag `v*` → `https://ranmacar.github.io/aftermath/<tag>/`, e.g. `/aftermath/v0.1.0/`
+- push to `main` → https://aftermath.arbolis.tv/ (latest demo at `/play/`; version folders are kept)
+- push of a tag `v*` → `https://aftermath.arbolis.tv/<tag>/`, e.g. `/v0.1.0/`
 - **Actions → GitHub Pages (versioned) → Run workflow** with `ref` set to a tag or `main` rebuilds any ref (used for `v0.1.0`, the legacy procedural build, also on branch `legacy`)
 - `versions.json` and `versions.html` at the site root list every deployed version
 
-The base path comes from `PAGES_BASE` (or `GITHUB_PAGES=1` → `/aftermath/`); the workflow also passes `vite build --base`, so old refs build correctly. Local check: `PAGES_BASE=/aftermath/v9.9.9/ npm run build`.
+The site moved from `ranmacar.github.io/aftermath/` to the custom domain `aftermath.arbolis.tv` and is served from the root.
+The base path comes from `PAGES_BASE` (or `GITHUB_PAGES=1` → `/play/`, the deployed demo); the workflow also passes `vite build --base`, so old refs build correctly. Local check: `PAGES_BASE=/v9.9.9/ npm run build`.
 
 ## Nostr
 
-The claim noticeboard from Soil lives in this repo on the `nostr` branch. `packages/net` speaks NIP-01. Relays store events. They do not decide who occupies a cell. The spec is [docs/nostr-backend.md](docs/nostr-backend.md).
+The claim noticeboard from Soil lives in this repo. `packages/net` speaks NIP-01. Relays store events. They do not decide who occupies a cell. The spec is [docs/nostr-backend.md](docs/nostr-backend.md).
 
 Player chat is a public kind-1 room (`t=soil-chat`). The Chat button connects only while the panel is open. The page key stays in memory. Claims are not drawn on the map.
 

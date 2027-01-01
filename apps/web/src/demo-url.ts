@@ -2,7 +2,7 @@
  * Copyable demo links: `?mode=` opens a named screen, and the query stays in
  * sync when the player switches modes (history.replaceState).
  *
- * Real mode names: map, look, walk (Build), habitat (Farm), loop.
+ * Real mode names: map, look, walk (Build), habitat (Farm), loop, energy (Energy tab, no hex needed).
  * `farm` and `build` are accepted as aliases and rewritten to habitat / walk.
  * Missing or unknown values leave the default start path alone.
  *
@@ -10,7 +10,7 @@
  * explicit flag is `map=free`; a recognised `mode` implies it too.
  */
 
-export const MODES = ["map", "look", "walk", "habitat", "loop"] as const;
+export const MODES = ["map", "look", "walk", "habitat", "loop", "energy"] as const;
 export type DemoMode = (typeof MODES)[number];
 
 const ALIASES: Record<string, DemoMode> = {
@@ -19,6 +19,7 @@ const ALIASES: Record<string, DemoMode> = {
   walk: "walk",
   habitat: "habitat",
   loop: "loop",
+  energy: "energy",
   farm: "habitat",
   build: "walk",
 };

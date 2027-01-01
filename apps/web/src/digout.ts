@@ -1,5 +1,6 @@
 import { primeGeolocation } from "./locate";
 import { attachTouchLook } from "./touch-look";
+import { t } from "./i18n";
 
 const FLAG = "arbolis:beat1-done";
 
@@ -82,19 +83,18 @@ export function attachDigout(handlers: {
 
   function setHud(): void {
     if (phase === "basement") {
-      title.textContent = "Basement";
-      hint.textContent =
-        "The storm lasted a week. You waited it out. Hold to dig toward the light.";
+      title.textContent = t("digout.basement.title");
+      hint.textContent = t("digout.basement.hint");
     } else if (phase === "tunnel") {
-      title.textContent = "Digging out";
-      hint.textContent = "Rubble shifts. Something is pulsing, and it isn't thunder.";
+      title.textContent = t("digout.tunnel.title");
+      hint.textContent = t("digout.tunnel.hint");
     } else {
-      title.textContent = "Open air";
-      hint.textContent = "A pod is signalling for help. Follow it on the map.";
+      title.textContent = t("digout.open.title");
+      hint.textContent = t("digout.open.hint");
     }
     const pct = Math.round(signalStrength * 100);
     signalEl.textContent =
-      signalStrength > 0.05 ? `Pod signal · ${pct}%` : "…";
+      signalStrength > 0.05 ? t("digout.signal", { pct }) : "…";
     signalEl.dataset.strong = signalStrength > 0.45 ? "1" : "0";
   }
 
