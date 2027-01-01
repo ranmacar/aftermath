@@ -1,0 +1,23 @@
+{
+  "name": "@aftermath/net",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Nostr claim noticeboard and player chat",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test src/*.test.ts"
+  },
+  "dependencies": {
+    "h3-js": "^4.5.0",
+    "nostr-tools": "2.26.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.18.1",
+    "typescript": "^5.9.2",
+    "ws": "^8.18.3"
+  }
+}

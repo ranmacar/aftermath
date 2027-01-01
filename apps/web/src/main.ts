@@ -13,6 +13,7 @@ import { attachDigout } from "./digout";
 import "./style.css";
 import { networkLocation, takeBrowserPosition, type LngLat } from "./locate";
 import { ensureTilesUnlock } from "./unlock";
+import { attachChat } from "./chat-panel";
 
 type Mode = "map" | "look" | "walk" | "habitat" | "loop";
 
@@ -148,6 +149,8 @@ async function termuxLocation(): Promise<LngLat | null> {
 }
 
 const last = readLast();
+
+attachChat();
 
 await ensureTilesUnlock();
 

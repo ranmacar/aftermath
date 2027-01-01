@@ -7,9 +7,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host --port 5173 --strictPort",
-    "test": "node --experimental-strip-types --test src/sun.test.ts src/atrium-tree.test.ts src/demo-url.test.ts src/merge-static.test.ts src/agro-arm.test.ts"
+    "test": "node --experimental-strip-types --test src/sun.test.ts src/atrium-tree.test.ts src/demo-url.test.ts src/merge-static.test.ts src/agro-arm.test.ts src/pod-plan.test.ts src/farm-plan.test.ts"
   },
   "dependencies": {
+    "@aftermath/net": "*",
     "@aftermath/sim": "*",
     "@babylonjs/core": "^9.26.0",
     "@babylonjs/loaders": "9.26.0",

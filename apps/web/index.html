@@ -64,6 +64,24 @@
         </div>
       </div>
     </div>
+    <button type="button" id="chat-open" class="mode" aria-expanded="false" aria-controls="chat-panel">Chat</button>
+    <section id="chat-panel" class="chat-panel" hidden>
+      <div class="chat-head">
+        <div>
+          <h2 class="chat-title">Chat</h2>
+          <p id="chat-room" class="chat-room">Public room</p>
+        </div>
+        <button type="button" id="chat-close" class="chat-close">Close</button>
+      </div>
+      <p id="chat-you" class="chat-you"></p>
+      <ol id="chat-log" class="chat-log"></ol>
+      <form id="chat-form" class="chat-form">
+        <label class="visually-hidden" for="chat-input">Message</label>
+        <input id="chat-input" class="chat-input" name="text" autocomplete="off" maxlength="280" placeholder="Message" />
+        <button type="submit" id="chat-send" class="chat-send">Send</button>
+      </form>
+      <p id="chat-status" class="chat-status"></p>
+    </section>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

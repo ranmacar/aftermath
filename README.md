@@ -68,9 +68,24 @@ TILES_KEY='…ion token…' UNLOCK_PASSWORD='…' npm run encrypt-tiles-key
 
 The base path comes from `PAGES_BASE` (or `GITHUB_PAGES=1` → `/aftermath/`); the workflow also passes `vite build --base`, so old refs build correctly. Local check: `PAGES_BASE=/aftermath/v9.9.9/ npm run build`.
 
+## Nostr
+
+The claim noticeboard from Soil lives in this repo on the `nostr` branch. `packages/net` speaks NIP-01. Relays store events. They do not decide who occupies a cell. The spec is [docs/nostr-backend.md](docs/nostr-backend.md).
+
+Player chat is a public kind-1 room (`t=soil-chat`). The Chat button connects only while the panel is open. The page key stays in memory. Claims are not drawn on the map.
+
+```sh
+npm run relay   # ws://127.0.0.1:4869
+```
+
+Set `VITE_SOIL_RELAYS=ws://127.0.0.1:4869` in `apps/web/.env` to point chat at that relay. Unset, chat uses nos.lol, relay.primal.net, and nostr.mom.
+
+The two-room pod and its farm picture are `apps/web/src/pod-plan.ts` and `farm-plan.ts`, with notes in [docs/pod-iterations.md](docs/pod-iterations.md). The game on screen is still the CAD pod and tower.
+
 ## Layout
 
 - `apps/web`: Vite + MapLibre + Babylon UI
+- `packages/net`: Nostr claims, occupancy, and the public chat room
 - `packages/sim`: settlement quests, the draft survival loop, crop catalogue, Agrokruh bed schedule
 - `scripts/`: tiles-key sealing, CAD sync, helpers
 - `cad/`: Onshape models synced to GLB (`npm run cad:sync`)
