@@ -10,7 +10,7 @@ Im Spiel ist jeder Turm für seinen eigenen Kreis aus Land zuständig, etwa 60 
 - Mit Abfällen wird vor Ort umgegangen, getrennt vom Regenwasser.
 - Hochbeete, Swales (flache Versickerungsmulden) und Waldgarten füllen das Land um die Kreise und zwischen ihnen.
 
-Der Umgang mit Wasser und Abfall ist noch nicht in der Demo. So soll der Entwurf funktionieren. Den Farmring kannst du schon [begehen](/aftermath/play/?mode=habitat&map=free).
+Der Umgang mit Wasser und Abfall ist noch nicht im Prototyp. So soll der Entwurf funktionieren. Den Farmring kannst du dir im Prototyp schon [ansehen](/aftermath/play/?mode=habitat&map=free). Der geplante Nährstoffkreislauf ist unter [So läuft der Turm](../../#tower-runs) beschrieben.
 
 Größere Landschaften wie Hänge, Flüsse und Korridore werden nur von Netzwerken aus Türmen geformt, die zusammenarbeiten, nie dadurch, dass ein Turm mehr nimmt.
 

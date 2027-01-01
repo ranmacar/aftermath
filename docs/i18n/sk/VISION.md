@@ -39,6 +39,17 @@ Pre koho to je: pre ľudí, ktorí chcú pomalú hru o starostlivosti o miesto, 
 
 <!-- TRANSLATION-NOTE: „zastavaný“ pre „sealed“ (zapečatený). Alternatíva: „zapečatená pôda“ (EÚ termín). Sophia odporúča ponechať „zastavaný“; Martin rozhodol: ponechať „zastavaný“. -->
 
+## Ako veža funguje
+
+Návrh umiestňuje stredne vysoké veže do trhových záhrad, so systémami, ktoré sú spoločné, a nie prevádzkované byt po byte.
+
+- **Energia:** solárne panely na streche a na fasáde.
+- **Teplo a chlad:** jedno spoločné tepelné čerpadlo, ktoré má bežať najmä na solárne teplo a dopĺňať sa prebytočnou solárnou elektrinou. Udržiava spoločný chladiaci sklad a chladiareň a jeho odpadové teplo ohrieva vodu a saunu.
+- **Voda:** Pôda sa buduje tak, aby zadržala viac dažďa, takže väčšina vody zostane tam, kde spadne. To, čo zostane, sa zhromažďuje smerom k veži a ukladá sa v jej nádrži.
+- **Živiny:** moč a kompostované humanure sa vracajú do pestovateľských kruhov. Cieľom návrhu je asi 20 ľudí na hektár.
+
+Toto je návrhový koncept. Zatiaľ nie je postavený ani zmeraný.
+
 ## Témy
 
 Krátke stránky v [themes/](themes/): správcovstvo, útočisko, nie dobývanie, stromom podobné biotopy, odolnosť a semenné kapsuly, dlhá hra, otvorený dizajn.

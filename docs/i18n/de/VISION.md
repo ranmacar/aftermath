@@ -39,6 +39,17 @@ Für wen es ist: für Menschen, die ein langsames Spiel über das Pflegen eines 
 
 <!-- TRANSLATION-NOTE: „Bewohner“ steht generisch (Residents). Sophia: keine Gendersternchen, keine Doppelpunkte, kein Binnen-I; stattdessen neutrale Wörter. „Bewohner“ wurde durch „Menschen“ ersetzt. -->
 
+## So läuft der Turm
+
+Der Entwurf setzt mittelhohe Türme in Marktgärten, mit Systemen, die gemeinsam genutzt werden, statt Wohnung für Wohnung betrieben zu werden.
+
+- **Energie:** Solarmodule auf dem Dach und an der Fassade.
+- **Wärme und Kälte:** eine gemeinsame Wärmepumpe, die hauptsächlich mit Solarwärme laufen und mit überschüssigem Solarstrom ergänzt werden soll. Sie versorgt ein gemeinsames Kühllager und einen Kühlraum, und ihre Abwärme erwärmt das Wasser und eine Sauna.
+- **Wasser:** Der Boden wird aufgebaut, damit er mehr Regen speichert, sodass das meiste dort bleibt, wo es fällt. Was übrig bleibt, wird zum Turm hin gesammelt und in seinem Reservoir gespeichert.
+- **Nährstoffe:** Urin und kompostiertes Humanure gehen zurück in die Anbauringe. Das Entwurfsziel liegt bei etwa 20 Menschen pro Hektar.
+
+Das ist ein Entwurfskonzept. Es ist noch nicht gebaut oder gemessen.
+
 ## Themen
 
 Kurze Seiten in [themes/](themes/): Landpflege, Zuflucht statt Eroberung, baumartige Lebensräume, Resilienz und Saatkapseln, das lange Spiel, offenes Design.

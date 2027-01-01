@@ -32,6 +32,8 @@ const renderer = L => {
     if (/^https?:/.test(h)) return h;
     // Root-relative and play/?mode= links stay on the site (not GitHub). Map /aftermath/play/ to PLAY so --play works.
     if (h.startsWith('/aftermath/play/') || h.startsWith(PLAY)) return playUrl(L, h.includes('?') ? h.slice(h.indexOf('?')) : '');
+    // Landing anchors written as ../../#id in theme pages resolve to this language's landing under any base (/dev/, previews).
+    if (h.startsWith('../../#')) return `${BASE}${prefix(L)}${h.slice(6)}`;
     if (h.startsWith('/')) return h;
     return `${REPO}/blob/main/docs/${h}`; };
   const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\*(.+?)\*/g,'<em>$1</em>')
@@ -133,6 +135,8 @@ function buildLanguage(L) {
   const playNext = `<p class="next"><a class="btn" href="${playUrl(L)}">${S.play}</a> ${GH}</p>`;
   const lead = inline(gloss(sect(S.visionOne), S.leadFrom, S.leadTo, 'the project paragraph'));
   const about = md(gloss(sect(S.visionAbout), S.aboutFrom, S.aboutTo, 'the goals section'));
+  // "How the tower runs": a VISION.md section (after Principles), shown on the landing after About.
+  const tower = md(sect(S.visionTower));
   const glossLede = (s, id) => id === 'tree-habitats-agroforestry' ? gloss(s, S.glossFrom, S.glossTo, `the ${id} lede`) : s;
   const hero = `<div class="hero-band"><section class="hero">
 <div class="hero-text"><h1>${S.heroH1}</h1>
@@ -162,6 +166,7 @@ ${themes.map(t=>`<li class="card">${art(L, 'theme-'+t.id,{decorative:true})}<h3>
 <p>${S.roadAlong}</p>
 <p><a class="more" href="${BASE}progress/"${en ? '' : ' hreflang="en"'}>${S.roadProgress}</a>${en ? '' : `<span class="lang-note" lang="${L}">${S.progressNote}</span>`}</p></section>
 <section id="about"><h2>${S.aboutH}</h2>${about}</section>
+<section id="tower-runs"><h2>${S.visionTower}</h2>${tower}</section>
 ${NOVELS ? `<section id="novels" class="night" data-slot="arbolis-novels"><h2>${S.novelsH}</h2><p>${S.novelsP}</p><ul class="novel-links"></ul></section>` : ''}
 <section id="licences"><h2>${S.licH}</h2>
 <p>${S.licP}</p><p>${GH}</p></section>`, '', {before: hero, home: true, url: '', extraHead: jsonLd(L)}));
